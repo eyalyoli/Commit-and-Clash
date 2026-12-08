@@ -135,6 +135,9 @@ namespace OpenRA
 		public static int NetFrameNumber => OrderManager.NetFrameNumber;
 		public static int LocalTick => OrderManager.LocalFrameNumber;
 
+		/// <summary>Set from Launch.ExitAfterTicks; 0 disables.</summary>
+		public static int ExitAfterWorldTicks;
+
 		public static event Action<ConnectionTarget> OnRemoteDirectConnect = _ => { };
 		public static event Action<OrderManager, string, NetworkConnection> ConnectionStateChanged = (om, pass, conn) => { };
 		static ConnectionState lastConnectionState = ConnectionState.PreConnecting;
@@ -662,6 +665,15 @@ namespace OpenRA
 						world.Tick();
 
 						PerfHistory.Tick(!world.Paused);
+
+						if (ExitAfterWorldTicks > 0 && world.WorldTick >= ExitAfterWorldTicks)
+						{
+							Log.Write("debug", $"Launch.ExitAfterTicks reached at world tick {world.WorldTick}; exiting.");
+							foreach (var p in world.Players.Where(p => p.Playable))
+								Log.Write("debug", $"  player={p.ResolvedPlayerName} bot={p.BotType ?? "-"} win={p.WinState} " +
+									$"actors={world.Actors.Count(a => a.Owner == p && a.IsInWorld)}");
+							Exit();
+						}
 					}
 
 					// Wait until we have done our first world Tick before TickRendering
@@ -999,13 +1011,14 @@ namespace OpenRA
 			benchmark = new Benchmark(prefix);
 		}
 
-		public static void LoadMap(string launchMap)
+		public static void LoadMap(string launchMap, string lobbyCommands = null)
 		{
-			var orders = new List<Order>
-			{
-				Order.Command("option gamespeed default"),
-				Order.Command($"state {Session.ClientState.Ready}")
-			};
+			var orders = new List<Order> { Order.Command("option gamespeed default") };
+			if (!string.IsNullOrEmpty(lobbyCommands))
+				foreach (var command in lobbyCommands.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+					orders.Add(Order.Command(command));
+
+			orders.Add(Order.Command($"state {Session.ClientState.Ready}"));
 
 			var map = ModData.MapCache.SingleOrDefault(m => m.Uid == launchMap || Path.GetFileName(m.Path) == launchMap);
 			if (map == null)

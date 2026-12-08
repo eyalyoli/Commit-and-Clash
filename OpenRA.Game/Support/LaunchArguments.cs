@@ -31,6 +31,12 @@ namespace OpenRA
 		[Desc("Automatically start playing the given map.")]
 		public string Map;
 
+		[Desc("Lobby commands (';'-separated, e.g. 'slot_bot Multi0 0 normal;spectate') sent before readying up. Used with Launch.Map.")]
+		public string Commands;
+
+		[Desc("Exit the game once the world reaches this tick. Used for unattended test runs.")]
+		public int ExitAfterTicks;
+
 		public LaunchArguments(Arguments args)
 		{
 			if (args == null)

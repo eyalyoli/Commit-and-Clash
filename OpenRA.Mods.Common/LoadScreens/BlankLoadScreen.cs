@@ -68,7 +68,8 @@ namespace OpenRA.Mods.Common.LoadScreens
 			// Start a map directly
 			if (!string.IsNullOrEmpty(Launch.Map))
 			{
-				Game.LoadMap(Launch.Map);
+				Game.ExitAfterWorldTicks = Launch.ExitAfterTicks;
+				Game.LoadMap(Launch.Map, Launch.Commands);
 				return;
 			}
 
