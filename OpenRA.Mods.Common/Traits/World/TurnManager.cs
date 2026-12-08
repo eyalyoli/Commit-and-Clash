@@ -285,15 +285,8 @@ namespace OpenRA.Mods.Common.Traits
 					if (bi == null)
 						continue;
 
-					var topLeft = world.Map.CellContaining(order.Target.CenterPosition);
-					foreach (var cell in bi.Tiles(topLeft))
-					{
-						var c = world.Map.CenterOfCell(cell);
-						yield return new TargetLineRenderable([
-							c + new WVec(-512, -512, 0), c + new WVec(512, -512, 0),
-							c + new WVec(512, 512, 0), c + new WVec(-512, 512, 0), c + new WVec(-512, -512, 0)
-						], Color.Cyan, 1, 1);
-					}
+					foreach (var r in FootprintOutline(bi, world.Map.CellContaining(order.Target.CenterPosition)))
+						yield return r;
 
 					continue;
 				}
@@ -302,7 +295,21 @@ namespace OpenRA.Mods.Common.Traits
 				if (!subject.IsInWorld || subject.OccupiesSpace == null)
 					continue;
 
-				// Orders without a target (deploy, stop, ...): a marker on the unit
+				// Deploying into a building (e.g. MCV): outline where it will unfold
+				if (order.OrderString == "DeployTransform")
+				{
+					var transforms = subject.Info.TraitInfos<TransformsInfo>().FirstOrDefault(t => t.IntoActor != null);
+					var bi = transforms != null ? world.Map.Rules.Actors[transforms.IntoActor].TraitInfoOrDefault<BuildingInfo>() : null;
+					if (bi != null)
+					{
+						foreach (var r in FootprintOutline(bi, subject.Location + transforms.Offset))
+							yield return r;
+
+						continue;
+					}
+				}
+
+				// Orders without a target (stop, ...): a marker on the unit
 				if (order.Target.Type == TargetType.Invalid)
 				{
 					yield return new TargetLineRenderable([subject.CenterPosition, subject.CenterPosition], Color.Yellow, 1, 5);
@@ -317,6 +324,18 @@ namespace OpenRA.Mods.Common.Traits
 				lastPoint[subject] = to;
 				var color = order.OrderString.Contains("Attack") ? Color.Red : Color.LimeGreen;
 				yield return new TargetLineRenderable([from, to], color, 1, 2);
+			}
+		}
+
+		IEnumerable<IRenderable> FootprintOutline(BuildingInfo bi, CPos topLeft)
+		{
+			foreach (var cell in bi.Tiles(topLeft))
+			{
+				var c = world.Map.CenterOfCell(cell);
+				yield return new TargetLineRenderable([
+					c + new WVec(-512, -512, 0), c + new WVec(512, -512, 0),
+					c + new WVec(512, 512, 0), c + new WVec(-512, 512, 0), c + new WVec(-512, -512, 0)
+				], Color.Cyan, 1, 1);
 			}
 		}
 
