@@ -1126,3 +1126,10 @@ description-end-turn = end your turn (simultaneous turns mode).
 dropdown-turn-length =
     .label = Turn Length
     .description = How long each turn's orders play out (simultaneous turns mode)
+
+dropdown-planning-time =
+    .label = Planning Time
+    .description = How long players have to plan each turn. When it runs out, everyone's turn ends with the orders planned so far (simultaneous turns mode)
+
+options-planning-time =
+    .no-limit = No limit

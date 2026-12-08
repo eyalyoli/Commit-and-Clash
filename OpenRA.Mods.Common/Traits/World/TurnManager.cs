@@ -72,6 +72,32 @@ namespace OpenRA.Mods.Common.Traits
 		[Desc("Display order for the turn length dropdown in the lobby.")]
 		public readonly int TurnLengthDropdownDisplayOrder = 0;
 
+		[FluentReference]
+		[Desc("Descriptive label for the planning time limit dropdown in the lobby.")]
+		public readonly string PlanningTimeDropdownLabel = "dropdown-planning-time.label";
+
+		[FluentReference]
+		[Desc("Tooltip description for the planning time limit dropdown in the lobby.")]
+		public readonly string PlanningTimeDropdownDescription = "dropdown-planning-time.description";
+
+		[Desc("Selectable planning time limits, in seconds. 0 = no limit.")]
+		public readonly int[] PlanningTimeLimits = [0, 30, 60, 90, 120];
+
+		[Desc("Default planning time limit, in seconds. Must be one of " + nameof(PlanningTimeLimits) + ".")]
+		public readonly int PlanningTimeLimit = 0;
+
+		[Desc("Prevent the planning time limit from being changed in the lobby.")]
+		public readonly bool PlanningTimeDropdownLocked = false;
+
+		[Desc("Whether to display the planning time limit dropdown in the lobby.")]
+		public readonly bool PlanningTimeDropdownVisible = true;
+
+		[Desc("Display order for the planning time limit dropdown in the lobby.")]
+		public readonly int PlanningTimeDropdownDisplayOrder = 0;
+
+		[FluentReference]
+		const string NoPlanningLimit = "options-planning-time.no-limit";
+
 		[Desc("Orders that bypass the turn gate and resolve immediately.")]
 		public readonly HashSet<string> UngatedOrders = ["EndTurn", "Surrender", "CreateGroup"];
 
@@ -83,6 +109,10 @@ namespace OpenRA.Mods.Common.Traits
 			var lengths = TurnLengths.ToDictionary(l => l.ToStringInvariant(), l => $"{l}s");
 			yield return new LobbyOption(map, "turnlength", TurnLengthDropdownLabel, TurnLengthDropdownDescription,
 				TurnLengthDropdownVisible, TurnLengthDropdownDisplayOrder, lengths, TurnLength.ToStringInvariant(), TurnLengthDropdownLocked);
+
+			var limits = PlanningTimeLimits.ToDictionary(l => l.ToStringInvariant(), l => l == 0 ? FluentProvider.GetMessage(NoPlanningLimit) : $"{l}s");
+			yield return new LobbyOption(map, "planningtime", PlanningTimeDropdownLabel, PlanningTimeDropdownDescription,
+				PlanningTimeDropdownVisible, PlanningTimeDropdownDisplayOrder, limits, PlanningTimeLimit.ToStringInvariant(), PlanningTimeDropdownLocked);
 		}
 
 		public override object Create(ActorInitializer init) { return new TurnManager(init.World, this); }
@@ -102,6 +132,7 @@ namespace OpenRA.Mods.Common.Traits
 		World world;
 		OrderManager orderManager;
 		int turnLengthTicks;
+		int planningLimitTicks;
 		int blockedThisTurn;
 
 		public bool Enabled { get; private set; }
@@ -132,7 +163,10 @@ namespace OpenRA.Mods.Common.Traits
 			Enabled = world.LobbyInfo.GlobalSettings.OptionOrDefault("turnbased", info.CheckboxEnabled);
 		}
 
-		/// <summary>World ticks left in the Execution phase, for UI.</summary>
+		/// <summary>True when the host set a planning time limit.</summary>
+		public bool HasPlanningLimit => planningLimitTicks > 0;
+
+		/// <summary>Ticks left in the current phase, for UI (Planning: only when there is a limit).</summary>
 		public int TicksLeftInPhase => ticksLeftInPhase;
 
 		/// <summary>Players that must still press End Turn before Execution can start.</summary>
@@ -175,6 +209,9 @@ namespace OpenRA.Mods.Common.Traits
 			var turnLength = Exts.ParseInt32Invariant(w.LobbyInfo.GlobalSettings.OptionOrDefault("turnlength", info.TurnLength.ToStringInvariant()));
 			turnLengthTicks = turnLength * 1000 / w.Timestep;
 
+			var planningTime = Exts.ParseInt32Invariant(w.LobbyInfo.GlobalSettings.OptionOrDefault("planningtime", info.PlanningTimeLimit.ToStringInvariant()));
+			planningLimitTicks = planningTime * 1000 / w.Timestep;
+
 			var console = w.WorldActor.TraitOrDefault<ChatCommands>();
 			if (console != null)
 			{
@@ -203,6 +240,7 @@ namespace OpenRA.Mods.Common.Traits
 			TurnNumber++;
 			submitted.Clear();
 			blockedThisTurn = 0;
+			ticksLeftInPhase = planningLimitTicks;
 			world.SetSimulationPause(true);
 			Log.Write("debug", $"[turns] turn {TurnNumber} planning (world tick {world.WorldTick})");
 		}
@@ -286,7 +324,23 @@ namespace OpenRA.Mods.Common.Traits
 
 		void ITickWhilePaused.TickWhilePaused(Actor self)
 		{
-			if (Enabled && Phase == TurnPhase.Planning && !PlayersToWaitFor.Any())
+			if (!Enabled || Phase != TurnPhase.Planning)
+				return;
+
+			// Counted on world ticks while paused, which every client runs in lockstep
+			if (planningLimitTicks > 0 && --ticksLeftInPhase <= 0)
+			{
+				// Time's up: whoever hasn't ended their turn is submitted with the orders they planned so far
+				var late = PlayersToWaitFor.ToList();
+				foreach (var p in late)
+					submitted.Add(p);
+
+				if (late.Count > 0)
+					Log.Write("debug", $"[turns] turn {TurnNumber}: planning time up, auto-ended for " +
+						string.Join(", ", late.Select(p => p.ResolvedPlayerName)));
+			}
+
+			if (!PlayersToWaitFor.Any())
 				StartExecution();
 		}
 

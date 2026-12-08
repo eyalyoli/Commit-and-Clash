@@ -82,7 +82,7 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 
 			var noTimeLimit = FluentProvider.GetMessage(NoTimeLimit);
 			var time = widget.Get<LabelWidget>("TIME");
-			time.GetText = () => IsPlanning()
+			time.GetText = () => IsPlanning() && !turns.HasPlanningLimit
 				? noTimeLimit
 				: FluentProvider.GetMessage(TimeLeft, "time", WidgetUtils.FormatTime(turns.TicksLeftInPhase, world.Timestep));
 

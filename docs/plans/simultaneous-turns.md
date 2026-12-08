@@ -43,7 +43,7 @@
 | 1 | Engine hooks (a, b) + TurnManager with fixed 10s turns and auto-resume | ✅ 10s execution / 3s auto-planning, 6 turns at exactly 250-tick steps; replay IN SYNC; turn mode off unchanged |
 | 2 | Order gate (hold/block) + `EndTurn` + submit rules (disconnect/defeat) | ✅ Bot orders held → released at Execution start (46/46, 17/19 …); replay IN SYNC; a human who hasn't ended turn blocks Execution. `/endturn` path needs a manual test |
 | 3 | UI + lobby options (on/off, turn length) + planned-orders overlay | 🔶 Built: status panel (`mods/ra/chrome/ingame-turns.yaml`, `TurnStatusLogic.cs`), turn length lobby dropdown (5s → 125-tick turns verified), own-orders overlay; replay IN SYNC. Needs a manual UI test |
-| 4 | Planning time limit (engine hook c + lobby option) | The turn auto-ends at the deadline on both clients at the same frame |
+| 4 | Planning time limit (engine hook c + lobby option) | ✅ "Planning Time" lobby dropdown (No limit/30/60/90/120s); countdown in the turn panel; at the deadline everyone left is auto-submitted and **the orders they planned so far still run**; replay IN SYNC |
 | 5 | Bot planning pass | A skirmish vs bot works under the same rules |
 | 6 | Polish: phase-change sounds, replay check | A replay of a turn game plays back correctly |
 
