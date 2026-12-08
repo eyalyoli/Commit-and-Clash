@@ -1,6 +1,6 @@
 # Plan: simultaneous turns (WeGo) — v1
 
-**Status:** phases 0–2 done (2026-12-08); next: phase 3. End Turn is available as chat command `/endturn` until the UI lands. Interim: bot orders issued during Execution are held to the next Execution (phase 5 replaces this with a planning pass). **Base:** branch `turn-based` @ `playtest-20261026`, RA mod.
+**Status:** phases 0–2 done, phase 3 built and awaiting manual UI test (2026-12-08). End Turn is available as chat command `/endturn` until the UI lands. Interim: bot orders issued during Execution are held to the next Execution (phase 5 replaces this with a planning pass). **Base:** branch `turn-based` @ `playtest-20261026`, RA mod.
 
 ## Rules (decided)
 | # | Rule |
@@ -40,7 +40,7 @@
 | 0 | Test harness: `Launch.Commands` (lobby commands, `;`-separated, sent on auto-start) + `Launch.ExitAfterTicks` (quit after N world ticks). Scripts in `scripts/turn-tests/`: bot-vs-bot single process, and host+spectator two-process run to catch desyncs | ✅ `run-bots.sh` + `verify-replay.sh` (replay re-sim compares sync hashes) |
 | 1 | Engine hooks (a, b) + TurnManager with fixed 10s turns and auto-resume | ✅ 10s execution / 3s auto-planning, 6 turns at exactly 250-tick steps; replay IN SYNC; turn mode off unchanged |
 | 2 | Order gate (hold/block) + `EndTurn` + submit rules (disconnect/defeat) | ✅ Bot orders held → released at Execution start (46/46, 17/19 …); replay IN SYNC; a human who hasn't ended turn blocks Execution. `/endturn` path needs a manual test |
-| 3 | UI + lobby options (on/off, turn length) + planned-orders overlay | Playable without chat or debug commands; my lines show, the opponent's don't |
+| 3 | UI + lobby options (on/off, turn length) + planned-orders overlay | 🔶 Built: status panel (`mods/ra/chrome/ingame-turns.yaml`, `TurnStatusLogic.cs`), turn length lobby dropdown (5s → 125-tick turns verified), own-orders overlay; replay IN SYNC. Needs a manual UI test |
 | 4 | Planning time limit (engine hook c + lobby option) | The turn auto-ends at the deadline on both clients at the same frame |
 | 5 | Bot planning pass | A skirmish vs bot works under the same rules |
 | 6 | Polish: phase-change sounds, replay check | A replay of a turn game plays back correctly |

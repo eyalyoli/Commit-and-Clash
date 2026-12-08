@@ -2,6 +2,8 @@ Container@OBSERVER_WIDGETS:
 	Logic: LoadIngameChatLogic
 	Children:
 		Container@CHAT_ROOT:
+		Container@TURN_STATUS_ROOT:
+			Logic: LoadTurnStatusLogic
 		Container@MUTE_INDICATOR:
 			Logic: MuteIndicatorLogic
 			X: WINDOW_WIDTH - WIDTH - 260

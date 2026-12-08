@@ -1122,3 +1122,7 @@ checkbox-turn-based =
     .description = Simultaneous turns: everyone plans while the game is paused, then all orders play out together
 
 description-end-turn = end your turn (simultaneous turns mode).
+
+dropdown-turn-length =
+    .label = Turn Length
+    .description = How long each turn's orders play out (simultaneous turns mode)

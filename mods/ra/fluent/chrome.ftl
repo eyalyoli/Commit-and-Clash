@@ -57,3 +57,15 @@ button-production-types-naval-tooltip = Naval
 
 ## ingame-debug.yaml
 button-debug-panel-power-outage = Power Outage
+
+## Turn status panel (simultaneous turns)
+label-turn-planning = PLANNING - Turn { $turn }
+label-turn-executing = EXECUTING - Turn { $turn }
+label-turn-time-left = { $time } left
+label-turn-no-time-limit = No time limit
+label-turn-player-ready = Ready
+label-turn-player-planning = Planning...
+label-turn-player-bot = AI
+label-turn-player-out = Out
+button-end-turn = End Turn
+button-end-turn-waiting = Waiting...

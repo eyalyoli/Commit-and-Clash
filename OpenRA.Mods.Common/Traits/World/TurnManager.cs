@@ -14,7 +14,9 @@ using System.Linq;
 using OpenRA.Graphics;
 using OpenRA.Mods.Common.Commands;
 using OpenRA.Network;
+using OpenRA.Primitives;
 using OpenRA.Traits;
+using OpenRA.Widgets;
 
 namespace OpenRA.Mods.Common.Traits
 {
@@ -46,8 +48,28 @@ namespace OpenRA.Mods.Common.Traits
 		[Desc("Display order for the turn-based checkbox in the lobby.")]
 		public readonly int CheckboxDisplayOrder = 0;
 
-		[Desc("Length of the Execution phase, in seconds of game time.")]
-		public readonly int TurnLengthSeconds = 10;
+		[FluentReference]
+		[Desc("Descriptive label for the turn length dropdown in the lobby.")]
+		public readonly string TurnLengthDropdownLabel = "dropdown-turn-length.label";
+
+		[FluentReference]
+		[Desc("Tooltip description for the turn length dropdown in the lobby.")]
+		public readonly string TurnLengthDropdownDescription = "dropdown-turn-length.description";
+
+		[Desc("Selectable lengths of the Execution phase, in seconds of game time.")]
+		public readonly int[] TurnLengths = [5, 10, 15, 20, 30];
+
+		[Desc("Default Execution phase length, in seconds. Must be one of " + nameof(TurnLengths) + ".")]
+		public readonly int TurnLength = 10;
+
+		[Desc("Prevent the turn length from being changed in the lobby.")]
+		public readonly bool TurnLengthDropdownLocked = false;
+
+		[Desc("Whether to display the turn length dropdown in the lobby.")]
+		public readonly bool TurnLengthDropdownVisible = true;
+
+		[Desc("Display order for the turn length dropdown in the lobby.")]
+		public readonly int TurnLengthDropdownDisplayOrder = 0;
 
 		[Desc("Orders that bypass the turn gate and resolve immediately.")]
 		public readonly HashSet<string> UngatedOrders = ["EndTurn", "Surrender"];
@@ -56,12 +78,16 @@ namespace OpenRA.Mods.Common.Traits
 		{
 			yield return new LobbyBooleanOption(map, "turnbased", CheckboxLabel, CheckboxDescription,
 				CheckboxVisible, CheckboxDisplayOrder, CheckboxEnabled, CheckboxLocked);
+
+			var lengths = TurnLengths.ToDictionary(l => l.ToStringInvariant(), l => $"{l}s");
+			yield return new LobbyOption(map, "turnlength", TurnLengthDropdownLabel, TurnLengthDropdownDescription,
+				TurnLengthDropdownVisible, TurnLengthDropdownDisplayOrder, lengths, TurnLength.ToStringInvariant(), TurnLengthDropdownLocked);
 		}
 
-		public override object Create(ActorInitializer init) { return new TurnManager(this); }
+		public override object Create(ActorInitializer init) { return new TurnManager(init.World, this); }
 	}
 
-	public class TurnManager : ITick, ITickWhilePaused, IWorldLoaded, IValidateOrder, INotifyPlayerDisconnected, IChatCommand, ISync
+	public class TurnManager : ITick, ITickWhilePaused, IWorldLoaded, IValidateOrder, INotifyPlayerDisconnected, IChatCommand, IRenderAnnotations, ISync
 	{
 		public const string EndTurnOrder = "EndTurn";
 
@@ -74,6 +100,7 @@ namespace OpenRA.Mods.Common.Traits
 		readonly HashSet<Player> disconnected = [];
 		World world;
 		OrderManager orderManager;
+		int turnLengthTicks;
 		int blockedThisTurn;
 
 		public bool Enabled { get; private set; }
@@ -95,30 +122,37 @@ namespace OpenRA.Mods.Common.Traits
 		[VerifySync]
 		int SubmittedCount => submitted.Count;
 
-		public TurnManager(TurnManagerInfo info)
+		public TurnManager(World world, TurnManagerInfo info)
 		{
 			this.info = info;
+			this.world = world;
+
+			// Decided at construction so UI loaded during WorldLoaded can rely on it
+			Enabled = world.LobbyInfo.GlobalSettings.OptionOrDefault("turnbased", info.CheckboxEnabled);
 		}
 
-		/// <summary>Seconds left in the Execution phase, for UI.</summary>
-		public int SecondsLeftInPhase => ticksLeftInPhase * world.Timestep / 1000;
+		/// <summary>World ticks left in the Execution phase, for UI.</summary>
+		public int TicksLeftInPhase => ticksLeftInPhase;
 
 		/// <summary>Players that must still press End Turn before Execution can start.</summary>
 		public IEnumerable<Player> PlayersToWaitFor => world.Players.Where(p => MustSubmit(p) && !submitted.Contains(p));
 
 		public bool HasSubmitted(Player p) => submitted.Contains(p);
 
+		public bool IsDisconnected(Player p) => disconnected.Contains(p);
+
 		/// <summary>Humans who are still in the game. Bots, spectators, defeated and disconnected players never block a turn.</summary>
-		bool MustSubmit(Player p) => p.Playable && !p.NonCombatant && !p.IsBot && !p.Spectating && !disconnected.Contains(p);
+		public bool MustSubmit(Player p) => p.Playable && !p.NonCombatant && !p.IsBot && !p.Spectating && !disconnected.Contains(p);
 
 		void IWorldLoaded.WorldLoaded(World w, WorldRenderer wr)
 		{
-			world = w;
-			Enabled = w.LobbyInfo.GlobalSettings.OptionOrDefault("turnbased", info.CheckboxEnabled);
 			if (!Enabled)
 				return;
 
 			w.ManualPauseDisabled = true;
+
+			var turnLength = Exts.ParseInt32Invariant(w.LobbyInfo.GlobalSettings.OptionOrDefault("turnlength", info.TurnLength.ToStringInvariant()));
+			turnLengthTicks = turnLength * 1000 / w.Timestep;
 
 			var console = w.WorldActor.TraitOrDefault<ChatCommands>();
 			if (console != null)
@@ -155,7 +189,7 @@ namespace OpenRA.Mods.Common.Traits
 		void StartExecution()
 		{
 			Phase = TurnPhase.Execution;
-			ticksLeftInPhase = info.TurnLengthSeconds * 1000 / world.Timestep;
+			ticksLeftInPhase = turnLengthTicks;
 			world.SetSimulationPause(false);
 
 			var released = 0;
@@ -218,6 +252,32 @@ namespace OpenRA.Mods.Common.Traits
 		{
 			disconnected.Add(p);
 		}
+
+		/// <summary>Planned-orders overlay: lines for the local player's held orders only. Render-only.</summary>
+		IEnumerable<IRenderable> IRenderAnnotations.RenderAnnotations(Actor self, WorldRenderer wr)
+		{
+			if (!Enabled || Phase != TurnPhase.Planning || world.LocalPlayer == null || !Ui.WidgetsVisible)
+				yield break;
+
+			var lastPoint = new Dictionary<Actor, WPos>();
+			foreach (var (_, order) in heldOrders)
+			{
+				var subject = order.Subject;
+				if (subject.Owner != world.LocalPlayer || !subject.IsInWorld || order.Target.Type == TargetType.Invalid)
+					continue;
+
+				// A non-queued order replaces earlier ones for the same unit, so restart its path from the unit
+				if (!order.Queued || !lastPoint.TryGetValue(subject, out var from))
+					from = subject.CenterPosition;
+
+				var to = order.Target.CenterPosition;
+				lastPoint[subject] = to;
+				var color = order.OrderString.Contains("Attack") ? Color.Red : Color.LimeGreen;
+				yield return new TargetLineRenderable([from, to], color, 1, 2);
+			}
+		}
+
+		bool IRenderAnnotations.SpatiallyPartitionable => false;
 
 		void IChatCommand.InvokeCommand(string command, string arg)
 		{

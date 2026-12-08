@@ -1,0 +1,145 @@
+#region Copyright & License Information
+/*
+ * Copyright (c) The OpenRA Developers and Contributors
+ * This file is part of OpenRA, which is free software. It is made
+ * available to you under the terms of the GNU General Public License
+ * as published by the Free Software Foundation, either version 3 of
+ * the License, or (at your option) any later version. For more
+ * information, see COPYING.
+ */
+#endregion
+
+using System.Linq;
+using OpenRA.Mods.Common.Traits;
+using OpenRA.Primitives;
+using OpenRA.Widgets;
+
+namespace OpenRA.Mods.Common.Widgets.Logic
+{
+	/// <summary>Loads TURN_STATUS_PANEL into this widget when simultaneous turns are enabled.</summary>
+	public class LoadTurnStatusLogic : ChromeLogic
+	{
+		[ObjectCreator.UseCtor]
+		public LoadTurnStatusLogic(Widget widget, World world)
+		{
+			var turnManager = world.WorldActor.TraitOrDefault<TurnManager>();
+			if (turnManager != null && turnManager.Enabled)
+				Game.LoadWidget(world, "TURN_STATUS_PANEL", widget, []);
+		}
+	}
+
+	public class TurnStatusLogic : ChromeLogic
+	{
+		[FluentReference("turn")]
+		const string PlanningTitle = "label-turn-planning";
+
+		[FluentReference("turn")]
+		const string ExecutingTitle = "label-turn-executing";
+
+		[FluentReference("time")]
+		const string TimeLeft = "label-turn-time-left";
+
+		[FluentReference]
+		const string NoTimeLimit = "label-turn-no-time-limit";
+
+		[FluentReference]
+		const string StatusReady = "label-turn-player-ready";
+
+		[FluentReference]
+		const string StatusPlanning = "label-turn-player-planning";
+
+		[FluentReference]
+		const string StatusBot = "label-turn-player-bot";
+
+		[FluentReference]
+		const string StatusOut = "label-turn-player-out";
+
+		[FluentReference]
+		const string EndTurn = "button-end-turn";
+
+		[FluentReference]
+		const string Waiting = "button-end-turn-waiting";
+
+		static readonly Color PlanningColor = Color.FromArgb(255, 220, 60);
+		static readonly Color ExecutingColor = Color.FromArgb(90, 230, 90);
+		static readonly Color InactiveColor = Color.FromArgb(150, 150, 150);
+
+		[ObjectCreator.UseCtor]
+		public TurnStatusLogic(Widget widget, World world)
+		{
+			var turns = world.WorldActor.Trait<TurnManager>();
+			bool IsPlanning() => turns.Phase == TurnPhase.Planning;
+
+			var phase = widget.Get<LabelWidget>("PHASE");
+			phase.GetText = () => FluentProvider.GetMessage(IsPlanning() ? PlanningTitle : ExecutingTitle, "turn", turns.TurnNumber);
+			phase.GetColor = () => IsPlanning() ? PlanningColor : ExecutingColor;
+
+			var noTimeLimit = FluentProvider.GetMessage(NoTimeLimit);
+			var time = widget.Get<LabelWidget>("TIME");
+			time.GetText = () => IsPlanning()
+				? noTimeLimit
+				: FluentProvider.GetMessage(TimeLeft, "time", WidgetUtils.FormatTime(turns.TicksLeftInPhase, world.Timestep));
+
+			// One row per player in the match
+			var statusReady = FluentProvider.GetMessage(StatusReady);
+			var statusPlanning = FluentProvider.GetMessage(StatusPlanning);
+			var statusBot = FluentProvider.GetMessage(StatusBot);
+			var statusOut = FluentProvider.GetMessage(StatusOut);
+
+			var list = widget.Get("PLAYERS");
+			var template = list.Get<LabelWidget>("PLAYER_TEMPLATE");
+			list.RemoveChildren();
+
+			var y = 0;
+			foreach (var player in world.Players.Where(p => p.Playable && !p.NonCombatant))
+			{
+				var row = (LabelWidget)template.Clone();
+				row.Bounds.Y = y;
+				y += template.Bounds.Height;
+
+				string Status()
+				{
+					if (player.IsBot)
+						return statusBot;
+
+					if (!turns.MustSubmit(player))
+						return statusOut;
+
+					if (!IsPlanning())
+						return "";
+
+					return turns.HasSubmitted(player) ? statusReady : statusPlanning;
+				}
+
+				row.GetText = () => $"{player.ResolvedPlayerName}   {Status()}";
+				row.GetColor = () =>
+				{
+					if (player.IsBot || !turns.MustSubmit(player))
+						return InactiveColor;
+
+					if (!IsPlanning())
+						return player.Color;
+
+					return turns.HasSubmitted(player) ? ExecutingColor : PlanningColor;
+				};
+
+				list.AddChild(row);
+			}
+
+			list.Bounds.Height = y;
+
+			var endTurn = widget.Get<ButtonWidget>("END_TURN");
+			endTurn.Bounds.Y = list.Bounds.Bottom + 8;
+			widget.Bounds.Height = endTurn.Bounds.Bottom + 12;
+
+			var endTurnText = FluentProvider.GetMessage(EndTurn);
+			var waitingText = FluentProvider.GetMessage(Waiting);
+			bool LocalPlayerSubmitted() => turns.HasSubmitted(world.LocalPlayer);
+
+			endTurn.IsVisible = () => world.LocalPlayer != null && turns.MustSubmit(world.LocalPlayer);
+			endTurn.IsDisabled = () => !IsPlanning() || LocalPlayerSubmitted();
+			endTurn.GetText = () => LocalPlayerSubmitted() ? waitingText : endTurnText;
+			endTurn.OnClick = () => world.IssueOrder(new Order(TurnManager.EndTurnOrder, world.LocalPlayer.PlayerActor, false));
+		}
+	}
+}
