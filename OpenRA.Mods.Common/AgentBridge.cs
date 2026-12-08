@@ -146,6 +146,13 @@ namespace OpenRA.Mods.Common
 
 		static object Dispatch(string path, string body, System.Collections.Specialized.NameValueCollection query)
 		{
+			// Clean exit (like the in-game quit) so the replay gets its metadata and stays playable
+			if (path == "/quit")
+			{
+				Game.Exit();
+				return new { quitting = true };
+			}
+
 			var world = Game.CurrentWorld ?? throw new InvalidOperationException("no world loaded");
 			var args = string.IsNullOrWhiteSpace(body) ? default : JsonDocument.Parse(body).RootElement;
 

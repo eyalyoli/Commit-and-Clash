@@ -39,6 +39,10 @@ case "$cmd" in
 	clickcell) post /click "{\"cell\":[$1,$2],\"button\":\"${3:-left}\"}" ;;
 	clickxy) post /click "{\"x\":$1,\"y\":$2,\"button\":\"${3:-left}\"}" ;;
 	chat) post /chat "{\"text\":\"$1\"}" ;;
-	quit) pkill -f "bin/OpenRA.dll" && echo stopped ;;
+	quit)
+		# Clean exit first (finalizes the replay); kill only if the API is down or the game hangs
+		post /quit "{}" >/dev/null
+		for _ in $(seq 1 10); do pgrep -f "bin/OpenRA.dll" >/dev/null || { echo stopped; exit 0; }; sleep 1; done
+		pkill -f "bin/OpenRA.dll" && echo "killed (replay not finalized)" ;;
 	*) sed -n '2,18p' "$0"; exit 1 ;;
 esac
