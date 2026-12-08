@@ -232,6 +232,20 @@ namespace OpenRA.Mods.Common.Traits
 			heldOrders.Clear();
 		}
 
+		/// <summary>Refuse at planning time a build the player can't start now, so it never shows as planned.</summary>
+		static bool CanPlan(Order order)
+		{
+			if (order.OrderString != "StartProduction")
+				return true;
+
+			if (order.TargetString == null || !order.Subject.World.Map.Rules.Actors.TryGetValue(order.TargetString, out var unit))
+				return false;
+
+			var bi = unit.TraitInfoOrDefault<BuildableInfo>();
+			return bi != null && order.Subject.TraitsImplementing<ProductionQueue>()
+				.Any(q => q.Enabled && bi.Queue.Contains(q.Info.Type) && q.BuildableItems().Any(b => b.Name == order.TargetString));
+		}
+
 		bool IValidateOrder.OrderValidation(OrderManager orderManager, World world, int clientId, Order order)
 		{
 			if (!Enabled || info.UngatedOrders.Contains(order.OrderString))
@@ -242,7 +256,7 @@ namespace OpenRA.Mods.Common.Traits
 			if (Phase == TurnPhase.Planning)
 			{
 				// A player who already ended their turn is committed
-				if (!submitted.Contains(owner))
+				if (!submitted.Contains(owner) && CanPlan(order))
 				{
 					heldOrders.Add((clientId, order));
 					Log.Write("debug", $"[turns] turn {TurnNumber}: held {order.OrderString} for {order.Subject.Info.Name} " +
