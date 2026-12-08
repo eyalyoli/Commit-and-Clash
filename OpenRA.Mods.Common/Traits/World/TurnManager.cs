@@ -231,7 +231,11 @@ namespace OpenRA.Mods.Common.Traits
 			{
 				// A player who already ended their turn is committed
 				if (!submitted.Contains(owner))
+				{
 					heldOrders.Add((clientId, order));
+					Log.Write("debug", $"[turns] turn {TurnNumber}: held {order.OrderString} for {order.Subject.Info.Name} " +
+						$"(owner {owner.ResolvedPlayerName}, target {order.Target.Type})");
+				}
 
 				return false;
 			}

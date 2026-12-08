@@ -57,6 +57,8 @@ namespace OpenRA.Mods.Common.LoadScreens
 			}
 
 			Game.ExitAfterWorldTicks = Launch.ExitAfterTicks;
+			if (Launch.AgentPort > 0)
+				AgentBridge.Start(Launch.AgentPort);
 
 			// Join a server directly
 			var connect = Launch.GetConnectEndPoint();

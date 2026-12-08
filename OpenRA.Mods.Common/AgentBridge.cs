@@ -1,0 +1,334 @@
+#region Copyright & License Information
+/*
+ * Copyright (c) The OpenRA Developers and Contributors
+ * This file is part of OpenRA, which is free software. It is made
+ * available to you under the terms of the GNU General Public License
+ * as published by the Free Software Foundation, either version 3 of
+ * the License, or (at your option) any later version. For more
+ * information, see COPYING.
+ */
+#endregion
+
+using System;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using OpenRA.Graphics;
+using OpenRA.Mods.Common.Commands;
+using OpenRA.Mods.Common.Traits;
+using OpenRA.Mods.Common.Widgets;
+using OpenRA.Traits;
+using OpenRA.Widgets;
+
+namespace OpenRA.Mods.Common
+{
+	/// <summary>
+	/// Dev tool: a local HTTP control API so an agent can drive and inspect a running game.
+	/// Enabled only with Launch.AgentPort; listens on 127.0.0.1. Requests are executed on the game thread.
+	/// Endpoints: GET /state[?all=1], GET /screenshot, POST /order, POST /click, POST /select, POST /chat.
+	/// </summary>
+	public static class AgentBridge
+	{
+		static HttpListener listener;
+
+		public static void Start(int port)
+		{
+			if (listener != null)
+				return;
+
+			listener = new HttpListener();
+			listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+			listener.Start();
+			new Thread(Listen) { IsBackground = true, Name = "AgentBridge" }.Start();
+			Log.Write("debug", $"[agent] control API listening on 127.0.0.1:{port}");
+		}
+
+		static void Listen()
+		{
+			while (listener.IsListening)
+			{
+				HttpListenerContext context;
+				try
+				{
+					context = listener.GetContext();
+				}
+				catch (Exception)
+				{
+					return;
+				}
+
+				try
+				{
+					Respond(context);
+				}
+				catch (Exception e)
+				{
+					Log.Write("debug", $"[agent] request failed: {e.Message}");
+				}
+			}
+		}
+
+		static void Respond(HttpListenerContext context)
+		{
+			var request = context.Request;
+			string body;
+			using (var reader = new StreamReader(request.InputStream, Encoding.UTF8))
+				body = reader.ReadToEnd();
+
+			var path = request.Url.AbsolutePath.TrimEnd('/');
+			var all = request.QueryString["all"] == "1";
+
+			object result = null;
+			var status = 200;
+			using var done = new ManualResetEventSlim();
+
+			Game.RunAfterTick(() =>
+			{
+				try
+				{
+					result = Dispatch(path, body, all);
+				}
+				catch (Exception e)
+				{
+					status = 400;
+					result = new { error = e.Message };
+				}
+				finally
+				{
+					done.Set();
+				}
+			});
+
+			if (!done.Wait(10000))
+			{
+				status = 504;
+				result = new { error = "game thread did not respond" };
+			}
+
+			// Screenshots are encoded on a worker thread: wait for the file to be complete
+			if (result is ScreenshotResult shot)
+			{
+				WaitForFile(shot.Path);
+				result = new { path = shot.Path };
+			}
+
+			var json = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(result));
+			context.Response.StatusCode = status;
+			context.Response.ContentType = "application/json";
+			context.Response.OutputStream.Write(json, 0, json.Length);
+			context.Response.Close();
+		}
+
+		sealed record ScreenshotResult(string Path);
+
+		static void WaitForFile(string path)
+		{
+			var lastSize = -1L;
+			for (var i = 0; i < 100; i++)
+			{
+				Thread.Sleep(50);
+				if (!File.Exists(path))
+					continue;
+
+				var size = new FileInfo(path).Length;
+				if (size > 0 && size == lastSize)
+					return;
+
+				lastSize = size;
+			}
+		}
+
+		static object Dispatch(string path, string body, bool all)
+		{
+			var world = Game.CurrentWorld ?? throw new InvalidOperationException("no world loaded");
+			var args = string.IsNullOrWhiteSpace(body) ? default : JsonDocument.Parse(body).RootElement;
+
+			return path switch
+			{
+				"/state" => State(world, all),
+				"/screenshot" => Screenshot(),
+				"/order" => IssueOrder(world, args),
+				"/click" => Click(world, args),
+				"/select" => Select(world, args),
+				"/chat" => Chat(world, args),
+				_ => throw new InvalidOperationException($"unknown endpoint '{path}'")
+			};
+		}
+
+		static object State(World world, bool all)
+		{
+			var local = world.LocalPlayer;
+			var turns = world.WorldActor.TraitOrDefault<TurnManager>();
+
+			object turn = null;
+			if (turns != null && turns.Enabled)
+				turn = new
+				{
+					phase = turns.Phase.ToString(),
+					number = turns.TurnNumber,
+					ticksLeft = turns.TicksLeftInPhase,
+					waitingFor = turns.PlayersToWaitFor.Select(p => p.ResolvedPlayerName).ToArray(),
+					plannedOrders = local != null ? turns.PlannedOrderCount(local) : 0
+				};
+
+			var actors = world.Actors
+				.Where(a => a.IsInWorld && !a.IsDead && a.OccupiesSpace != null && (all || a.Owner == local))
+				.Select(a => new
+				{
+					id = a.ActorID,
+					type = a.Info.Name,
+					owner = a.Owner.ResolvedPlayerName,
+					cell = new[] { a.Location.X, a.Location.Y },
+					idle = a.IsIdle,
+					activity = a.CurrentActivity?.GetType().Name
+				})
+				.ToArray();
+
+			var production = local == null ? [] : world.ActorsWithTrait<ProductionQueue>()
+				.Where(q => q.Actor.Owner == local && q.Trait.Enabled)
+				.Select(q => new
+				{
+					queue = q.Trait.Info.Type,
+					actor = q.Actor.ActorID,
+					buildable = q.Trait.BuildableItems().Select(i => i.Name).ToArray(),
+					queued = q.Trait.AllQueued().Select(i => new { item = i.Item, done = i.Done, remainingTicks = i.RemainingTime }).ToArray()
+				})
+				.ToArray();
+
+			return new
+			{
+				tick = world.WorldTick,
+				paused = world.Paused,
+				localPlayer = local?.ResolvedPlayerName,
+				playerActor = local?.PlayerActor.ActorID,
+				screen = new[] { Game.Renderer.Resolution.Width, Game.Renderer.Resolution.Height },
+				turn,
+				players = world.Players.Where(p => p.Playable && !p.NonCombatant).Select(p => new
+				{
+					name = p.ResolvedPlayerName,
+					bot = p.BotType,
+					win = p.WinState.ToString(),
+					submitted = turns != null && turns.HasSubmitted(p),
+					cash = p.PlayerActor.TraitOrDefault<PlayerResources>()?.GetCashAndResources()
+				}).ToArray(),
+				selection = world.Selection.Actors.Select(a => a.ActorID).ToArray(),
+				actors,
+				production
+			};
+		}
+
+		static object Screenshot()
+		{
+			var dir = Path.Combine(Platform.SupportDir, "Screenshots", "agent");
+			Directory.CreateDirectory(dir);
+			var path = Path.Combine(dir, $"agent-{DateTime.UtcNow:yyyyMMdd-HHmmss-fff}.png");
+			Game.Renderer.SaveScreenshot(path);
+			return new ScreenshotResult(path);
+		}
+
+		/// <summary>
+		/// {"actor": id | "player", "order": "Move", "cell": [x, y] | "targetActor": id,
+		///  "targetString": "...", "extraData": n, "extraLocation": [x, y], "queued": bool}.
+		/// </summary>
+		static object IssueOrder(World world, JsonElement args)
+		{
+			var subject = ResolveActor(world, args.GetProperty("actor"));
+			var orderString = args.GetProperty("order").GetString();
+
+			var target = Target.Invalid;
+			if (args.TryGetProperty("cell", out var cell))
+				target = Target.FromCell(world, ToCell(cell));
+			else if (args.TryGetProperty("targetActor", out var targetActor))
+				target = Target.FromActor(ResolveActor(world, targetActor));
+
+			var queued = args.TryGetProperty("queued", out var q) && q.GetBoolean();
+			var order = new Order(orderString, subject, target, queued);
+
+			if (args.TryGetProperty("targetString", out var ts))
+				order.TargetString = ts.GetString();
+
+			if (args.TryGetProperty("extraData", out var ed))
+				order.ExtraData = ed.GetUInt32();
+
+			if (args.TryGetProperty("extraLocation", out var el))
+				order.ExtraLocation = ToCell(el);
+
+			world.IssueOrder(order);
+			return new { issued = orderString, subject = subject.ActorID, target = target.Type.ToString() };
+		}
+
+		/// <summary>
+		/// {"widget": "END_TURN"} clicks a button by id; {"cell": [x, y]} or {"x": n, "y": n} sends real mouse input
+		/// ("button": "left" | "right", default left) through the UI, exactly like a player click.
+		/// </summary>
+		static object Click(World world, JsonElement args)
+		{
+			if (args.TryGetProperty("widget", out var id))
+			{
+				var widget = Ui.Root.GetOrNull(id.GetString()) ?? throw new InvalidOperationException($"no widget '{id.GetString()}'");
+				if (widget is not ButtonWidget button)
+					throw new InvalidOperationException($"widget '{widget.Id}' is not a button");
+
+				if (!button.IsVisible())
+					return new { clicked = false, reason = "not visible" };
+
+				if (button.IsDisabled())
+					return new { clicked = false, reason = "disabled" };
+
+				button.OnClick();
+				return new { clicked = true, widget = widget.Id };
+			}
+
+			int2 location;
+			if (args.TryGetProperty("cell", out var cell))
+			{
+				var wr = Game.CurrentWorldRenderer;
+				var pos = world.Map.CenterOfCell(ToCell(cell));
+				wr.Viewport.Center(pos);
+				location = wr.Viewport.WorldToViewPx(wr.ScreenPxPosition(pos));
+			}
+			else
+				location = new int2(args.GetProperty("x").GetInt32(), args.GetProperty("y").GetInt32());
+
+			var mouseButton = args.TryGetProperty("button", out var b) && b.GetString() == "right" ? MouseButton.Right : MouseButton.Left;
+
+			Viewport.LastMousePos = location;
+			Ui.HandleInput(new MouseInput(MouseInputEvent.Move, MouseButton.None, location, int2.Zero, Modifiers.None, 0));
+			var handledDown = Ui.HandleInput(new MouseInput(MouseInputEvent.Down, mouseButton, location, int2.Zero, Modifiers.None, 1));
+			var handledUp = Ui.HandleInput(new MouseInput(MouseInputEvent.Up, mouseButton, location, int2.Zero, Modifiers.None, 1));
+
+			return new { location = new[] { location.X, location.Y }, button = mouseButton.ToString(), handledDown, handledUp };
+		}
+
+		/// <summary>{"actors": [id, ...]} replaces the selection.</summary>
+		static object Select(World world, JsonElement args)
+		{
+			var actors = args.GetProperty("actors").EnumerateArray().Select(a => ResolveActor(world, a)).ToList();
+			world.Selection.Combine(world, actors, false, false);
+			return new { selection = world.Selection.Actors.Select(a => a.ActorID).ToArray() };
+		}
+
+		/// <summary>{"text": "/endturn"} runs a chat command as the local player.</summary>
+		static object Chat(World world, JsonElement args)
+		{
+			var text = args.GetProperty("text").GetString();
+			var console = world.WorldActor.TraitOrDefault<ChatCommands>() ?? throw new InvalidOperationException("no chat commands");
+			var isPlainChat = console.OnChat(Game.Settings.Player.Name, text);
+			return new { ran = !isPlainChat, text };
+		}
+
+		static Actor ResolveActor(World world, JsonElement value)
+		{
+			if (value.ValueKind == JsonValueKind.String && value.GetString() == "player")
+				return world.LocalPlayer?.PlayerActor ?? throw new InvalidOperationException("no local player");
+
+			var id = value.GetUInt32();
+			return world.GetActorById(id) ?? throw new InvalidOperationException($"no actor {id}");
+		}
+
+		static CPos ToCell(JsonElement cell) => new(cell[0].GetInt32(), cell[1].GetInt32());
+	}
+}

@@ -135,6 +135,12 @@ namespace OpenRA
 		public static int NetFrameNumber => OrderManager.NetFrameNumber;
 		public static int LocalTick => OrderManager.LocalFrameNumber;
 
+		/// <summary>The world being played or watched, if any. For dev tooling (agent control API).</summary>
+		public static World CurrentWorld => OrderManager?.World;
+
+		/// <summary>Renderer of <see cref="CurrentWorld"/>. For dev tooling (agent control API).</summary>
+		public static WorldRenderer CurrentWorldRenderer => worldRenderer;
+
 		/// <summary>Set from Launch.ExitAfterTicks; 0 disables.</summary>
 		public static int ExitAfterWorldTicks;
 

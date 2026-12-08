@@ -37,6 +37,9 @@ namespace OpenRA
 		[Desc("Exit the game once the world reaches this tick. Used for unattended test runs.")]
 		public int ExitAfterTicks;
 
+		[Desc("Dev tool: serve the local agent control API (state, orders, clicks, screenshots) on 127.0.0.1 at this port.")]
+		public int AgentPort;
+
 		public LaunchArguments(Arguments args)
 		{
 			if (args == null)
