@@ -55,9 +55,6 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 		const string StatusPlanning = "label-turn-player-planning";
 
 		[FluentReference]
-		const string StatusBot = "label-turn-player-bot";
-
-		[FluentReference]
 		const string StatusOut = "label-turn-player-out";
 
 		[FluentReference]
@@ -108,7 +105,6 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 			// One row per player in the match
 			var statusReady = FluentProvider.GetMessage(StatusReady);
 			var statusPlanning = FluentProvider.GetMessage(StatusPlanning);
-			var statusBot = FluentProvider.GetMessage(StatusBot);
 			var statusOut = FluentProvider.GetMessage(StatusOut);
 
 			var list = widget.Get("PLAYERS");
@@ -124,9 +120,6 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 
 				string Status()
 				{
-					if (player.IsBot)
-						return statusBot;
-
 					if (!turns.MustSubmit(player))
 						return statusOut;
 
@@ -139,7 +132,7 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 				row.GetText = () => $"{player.ResolvedPlayerName}   {Status()}";
 				row.GetColor = () =>
 				{
-					if (player.IsBot || !turns.MustSubmit(player))
+					if (!turns.MustSubmit(player))
 						return InactiveColor;
 
 					if (!IsPlanning())

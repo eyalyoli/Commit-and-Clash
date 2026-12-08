@@ -23,6 +23,13 @@ namespace OpenRA.Mods.Common.Traits
 {
 	public enum TurnPhase { Planning, Execution }
 
+	/// <summary>Player traits told when a Planning phase starts (synced). Bots use it to send their turn.</summary>
+	[RequireExplicitImplementation]
+	public interface INotifyTurnPlanning
+	{
+		void PlanningStarted(Actor self, int turnNumber);
+	}
+
 	[TraitLocation(SystemActors.World)]
 	[IncludeStaticFluentReferences(typeof(TurnManager))]
 	[Desc("Simultaneous turns (WeGo): a paused Planning phase alternates with a fixed-length Execution phase.",
@@ -196,8 +203,8 @@ namespace OpenRA.Mods.Common.Traits
 
 		static readonly HashSet<string> PlacementOrders = ["PlaceBuilding", "LineBuild", "PlacePlug"];
 
-		/// <summary>Humans who are still in the game. Bots, spectators, defeated and disconnected players never block a turn.</summary>
-		public bool MustSubmit(Player p) => p.Playable && !p.NonCombatant && !p.IsBot && !p.Spectating && !disconnected.Contains(p);
+		/// <summary>Players (humans and bots) still in the game. Spectators, defeated and disconnected players never block a turn.</summary>
+		public bool MustSubmit(Player p) => p.Playable && !p.NonCombatant && !p.Spectating && !disconnected.Contains(p);
 
 		void IWorldLoaded.WorldLoaded(World w, WorldRenderer wr)
 		{
@@ -234,7 +241,7 @@ namespace OpenRA.Mods.Common.Traits
 		void StartPlanning()
 		{
 			if (blockedThisTurn > 0)
-				Log.Write("debug", $"[turns] turn {TurnNumber}: blocked {blockedThisTurn} human orders during execution");
+				Log.Write("debug", $"[turns] turn {TurnNumber}: blocked {blockedThisTurn} orders during execution");
 
 			Phase = TurnPhase.Planning;
 			TurnNumber++;
@@ -243,6 +250,15 @@ namespace OpenRA.Mods.Common.Traits
 			ticksLeftInPhase = planningLimitTicks;
 			world.SetSimulationPause(true);
 			Log.Write("debug", $"[turns] turn {TurnNumber} planning (world tick {world.WorldTick})");
+
+			// At frame end, so every player trait has ticked this frame first
+			var turn = TurnNumber;
+			world.AddFrameEndTask(w =>
+			{
+				foreach (var p in w.Players)
+					foreach (var t in p.PlayerActor.TraitsImplementing<INotifyTurnPlanning>())
+						t.PlanningStarted(p.PlayerActor, turn);
+			});
 		}
 
 		void StartExecution()
@@ -304,11 +320,8 @@ namespace OpenRA.Mods.Common.Traits
 				return false;
 			}
 
-			// Execution: humans are blocked. Until bots get a planning pass, their orders wait for the next Execution.
-			if (owner.IsBot)
-				heldOrders.Add((clientId, order));
-			else
-				blockedThisTurn++;
+			// Execution: nobody's orders are accepted. Bots hold theirs locally until Planning (ModularBot).
+			blockedThisTurn++;
 
 			return false;
 		}

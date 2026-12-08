@@ -44,13 +44,13 @@
 | 2 | Order gate (hold/block) + `EndTurn` + submit rules (disconnect/defeat) | ✅ Bot orders held → released at Execution start (46/46, 17/19 …); replay IN SYNC; a human who hasn't ended turn blocks Execution. `/endturn` path needs a manual test |
 | 3 | UI + lobby options (on/off, turn length) + planned-orders overlay | 🔶 Built: status panel (`mods/ra/chrome/ingame-turns.yaml`, `TurnStatusLogic.cs`), turn length lobby dropdown (5s → 125-tick turns verified), own-orders overlay; replay IN SYNC. Needs a manual UI test |
 | 4 | Planning time limit (engine hook c + lobby option) | ✅ "Planning Time" lobby dropdown (No limit/30/60/90/120s); countdown in the turn panel; at the deadline everyone left is auto-submitted and **the orders they planned so far still run**; replay IN SYNC |
-| 5 | Bot planning pass | A skirmish vs bot works under the same rules |
+| 5 | Bot planning pass | ✅ Bots keep thinking during Execution, but `ModularBot` holds their orders on the host; at Planning start (frame end) it sends each distinct order once, then the bot's `EndTurn`. Bots are now required submitters (shown Ready/Planning in the panel); every order during Execution is blocked. Bot-vs-bot in turn mode develops like real time (9/16 vs 7/19 actors at tick 3000; before: one item spammed, e.g. 8× Power Plant). Replays IN SYNC |
 | 6 | Polish: phase-change sounds, replay check | A replay of a turn game plays back correctly |
 
 ## Things to know
 1. **Your own planned orders show as lines during Planning (component 7). Opponents' don't.** Every client holds every player's orders, since lockstep needs that, so hiding is a UI rule, not real secrecy. A modified client could reveal them. That's acceptable for LAN with friends.
 2. Re-ordering the same unit during Planning: the later order wins, because orders apply in sequence and a non-queued order replaces earlier ones. Shift-queued orders stack as usual.
 3. Orders from different players at the start of Execution apply in client order. In practice this only matters for things like two buildings placed on the same cell.
-4. **Spike needed for bots (phase 5):** bot modules run on per-tick interval counters, so one think call may produce nothing. The spike will tell us how many think passes a planning phase needs.
+4. **Bots (phase 5):** a test run showed bot modules repeat an order until they see it take effect (13× deploy, 8× Power Plant per turn), because under turns that takes up to a whole turn. So bots think during Execution as usual, and repeated orders are dropped when their turn is sent. Bots decide on what they saw during the last Execution, which is no fresher than what humans see while planning.
 5. **Later (not planned yet):** a general game-start countdown for every multiplayer game type, not only turn mode. First check what OpenRA already does at game start.
 6. Out of scope for v1: game saves (OpenRA already limits saves to one human), campaign/Lua missions, TD/D2k/TS mods.

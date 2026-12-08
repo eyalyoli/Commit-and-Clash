@@ -70,7 +70,6 @@ label-turn-planned-orders = { $count ->
 label-turn-planned-builds = Queued: { $items }
 label-turn-player-ready = Ready
 label-turn-player-planning = Planning...
-label-turn-player-bot = AI
 label-turn-player-out = Out
 button-end-turn = End Turn
 button-end-turn-waiting = Waiting...
