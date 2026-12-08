@@ -161,7 +161,7 @@ namespace OpenRA.Mods.Common.Traits
 				w.WorldActor.TraitOrDefault<HelpCommand>()?.RegisterHelp("endturn", EndTurnDescription);
 			}
 
-			StartPlanning();
+			// Planning starts after the first tick (see ITick): shroud, starting units, etc. initialize on it
 		}
 
 		/// <summary>Called when a player's EndTurn order resolves (synced).</summary>
@@ -238,7 +238,10 @@ namespace OpenRA.Mods.Common.Traits
 
 		void ITick.Tick(Actor self)
 		{
-			if (Enabled && Phase == TurnPhase.Execution && --ticksLeftInPhase <= 0)
+			if (!Enabled)
+				return;
+
+			if (TurnNumber == 0 || (Phase == TurnPhase.Execution && --ticksLeftInPhase <= 0))
 				StartPlanning();
 		}
 

@@ -1,9 +1,9 @@
-# OpenRA — turn-based fork (agent entry point)
+# Commit & Clash — turn-based OpenRA fork (agent entry point)
 
-Private fork of OpenRA (C#/.NET 10, ~240k LOC) for a **simultaneous-turns (WeGo) LAN** mode.
+Public fork of OpenRA (C#/.NET 10, ~240k LOC) for a **simultaneous-turns (WeGo) LAN** mode.
 Work branch: `turn-based`, cut from tag `playtest-20261026`. Upstream `bleed` HEAD (2026-10-15) crashed
 on RA rules load (`v2rl: Chronoshiftable requires Mobile`), so don't rebase onto `bleed` blindly.
-Upstream remote is `origin`; never push there.
+Remotes: `origin` = github.com/eyalyoli/Commit-and-Clash (our fork, public; push here), `upstream` = OpenRA/OpenRA (never push).
 
 ## Setup (every shell)
 ```sh
