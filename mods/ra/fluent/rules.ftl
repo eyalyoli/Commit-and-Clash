@@ -1120,3 +1120,5 @@ label-ra-map-generator-choice-civilian-density-max =
 checkbox-turn-based =
     .label = Turn-Based
     .description = Simultaneous turns: everyone plans while the game is paused, then all orders play out together
+
+description-end-turn = end your turn (simultaneous turns mode).

@@ -10,7 +10,10 @@
 #endregion
 
 using System.Collections.Generic;
+using System.Linq;
 using OpenRA.Graphics;
+using OpenRA.Mods.Common.Commands;
+using OpenRA.Network;
 using OpenRA.Traits;
 
 namespace OpenRA.Mods.Common.Traits
@@ -18,7 +21,9 @@ namespace OpenRA.Mods.Common.Traits
 	public enum TurnPhase { Planning, Execution }
 
 	[TraitLocation(SystemActors.World)]
-	[Desc("Simultaneous turns (WeGo): a paused Planning phase alternates with a fixed-length Execution phase.")]
+	[IncludeStaticFluentReferences(typeof(TurnManager))]
+	[Desc("Simultaneous turns (WeGo): a paused Planning phase alternates with a fixed-length Execution phase.",
+		"Orders given during Planning are held and applied together when Execution starts.")]
 	public class TurnManagerInfo : TraitInfo, ILobbyOptions
 	{
 		[FluentReference]
@@ -44,8 +49,8 @@ namespace OpenRA.Mods.Common.Traits
 		[Desc("Length of the Execution phase, in seconds of game time.")]
 		public readonly int TurnLengthSeconds = 10;
 
-		[Desc("Temporary until End Turn exists: Planning ends automatically after this many seconds.")]
-		public readonly int PlanningSeconds = 3;
+		[Desc("Orders that bypass the turn gate and resolve immediately.")]
+		public readonly HashSet<string> UngatedOrders = ["EndTurn", "Surrender"];
 
 		IEnumerable<LobbyOption> ILobbyOptions.LobbyOptions(MapPreview map)
 		{
@@ -56,17 +61,24 @@ namespace OpenRA.Mods.Common.Traits
 		public override object Create(ActorInitializer init) { return new TurnManager(this); }
 	}
 
-	public class TurnManager : ITick, ITickWhilePaused, IWorldLoaded, ISync
+	public class TurnManager : ITick, ITickWhilePaused, IWorldLoaded, IValidateOrder, INotifyPlayerDisconnected, IChatCommand, ISync
 	{
+		public const string EndTurnOrder = "EndTurn";
+
+		[FluentReference]
+		const string EndTurnDescription = "description-end-turn";
+
 		readonly TurnManagerInfo info;
+		readonly List<(int ClientId, Order Order)> heldOrders = [];
+		readonly HashSet<Player> submitted = [];
+		readonly HashSet<Player> disconnected = [];
 		World world;
+		OrderManager orderManager;
+		int blockedThisTurn;
 
 		public bool Enabled { get; private set; }
 
 		public TurnPhase Phase { get; private set; }
-
-		[VerifySync]
-		bool IsPlanning => Phase == TurnPhase.Planning;
 
 		[VerifySync]
 		public int TurnNumber { get; private set; }
@@ -74,13 +86,30 @@ namespace OpenRA.Mods.Common.Traits
 		[VerifySync]
 		int ticksLeftInPhase;
 
+		[VerifySync]
+		bool IsPlanning => Phase == TurnPhase.Planning;
+
+		[VerifySync]
+		int HeldOrderCount => heldOrders.Count;
+
+		[VerifySync]
+		int SubmittedCount => submitted.Count;
+
 		public TurnManager(TurnManagerInfo info)
 		{
 			this.info = info;
 		}
 
-		/// <summary>Seconds left in the current phase, for UI.</summary>
+		/// <summary>Seconds left in the Execution phase, for UI.</summary>
 		public int SecondsLeftInPhase => ticksLeftInPhase * world.Timestep / 1000;
+
+		/// <summary>Players that must still press End Turn before Execution can start.</summary>
+		public IEnumerable<Player> PlayersToWaitFor => world.Players.Where(p => MustSubmit(p) && !submitted.Contains(p));
+
+		public bool HasSubmitted(Player p) => submitted.Contains(p);
+
+		/// <summary>Humans who are still in the game. Bots, spectators, defeated and disconnected players never block a turn.</summary>
+		bool MustSubmit(Player p) => p.Playable && !p.NonCombatant && !p.IsBot && !p.Spectating && !disconnected.Contains(p);
 
 		void IWorldLoaded.WorldLoaded(World w, WorldRenderer wr)
 		{
@@ -90,14 +119,35 @@ namespace OpenRA.Mods.Common.Traits
 				return;
 
 			w.ManualPauseDisabled = true;
+
+			var console = w.WorldActor.TraitOrDefault<ChatCommands>();
+			if (console != null)
+			{
+				console.RegisterCommand("endturn", this);
+				w.WorldActor.TraitOrDefault<HelpCommand>()?.RegisterHelp("endturn", EndTurnDescription);
+			}
+
 			StartPlanning();
+		}
+
+		/// <summary>Called when a player's EndTurn order resolves (synced).</summary>
+		public void Submit(Player p)
+		{
+			if (!Enabled || Phase != TurnPhase.Planning || !MustSubmit(p) || !submitted.Add(p))
+				return;
+
+			Log.Write("debug", $"[turns] turn {TurnNumber}: {p.ResolvedPlayerName} ended turn");
 		}
 
 		void StartPlanning()
 		{
+			if (blockedThisTurn > 0)
+				Log.Write("debug", $"[turns] turn {TurnNumber}: blocked {blockedThisTurn} human orders during execution");
+
 			Phase = TurnPhase.Planning;
 			TurnNumber++;
-			ticksLeftInPhase = SecondsToTicks(info.PlanningSeconds);
+			submitted.Clear();
+			blockedThisTurn = 0;
 			world.SetSimulationPause(true);
 			Log.Write("debug", $"[turns] turn {TurnNumber} planning (world tick {world.WorldTick})");
 		}
@@ -105,12 +155,52 @@ namespace OpenRA.Mods.Common.Traits
 		void StartExecution()
 		{
 			Phase = TurnPhase.Execution;
-			ticksLeftInPhase = SecondsToTicks(info.TurnLengthSeconds);
+			ticksLeftInPhase = info.TurnLengthSeconds * 1000 / world.Timestep;
 			world.SetSimulationPause(false);
-			Log.Write("debug", $"[turns] turn {TurnNumber} execution (world tick {world.WorldTick})");
+
+			var released = 0;
+			foreach (var (clientId, order) in heldOrders)
+			{
+				// Same checks UnitOrders.ResolveOrder applies, skipping this gate
+				if (order.Subject == null || order.Subject.IsDead)
+					continue;
+
+				if (world.OrderValidators.All(v => v == this || v.OrderValidation(orderManager, world, clientId, order)))
+				{
+					order.Subject.ResolveOrder(order);
+					released++;
+				}
+			}
+
+			Log.Write("debug", $"[turns] turn {TurnNumber} execution (world tick {world.WorldTick}): " +
+				$"released {released}/{heldOrders.Count} held orders");
+			heldOrders.Clear();
 		}
 
-		int SecondsToTicks(int seconds) => seconds * 1000 / world.Timestep;
+		bool IValidateOrder.OrderValidation(OrderManager orderManager, World world, int clientId, Order order)
+		{
+			if (!Enabled || info.UngatedOrders.Contains(order.OrderString))
+				return true;
+
+			this.orderManager = orderManager;
+			var owner = order.Subject.Owner;
+			if (Phase == TurnPhase.Planning)
+			{
+				// A player who already ended their turn is committed
+				if (!submitted.Contains(owner))
+					heldOrders.Add((clientId, order));
+
+				return false;
+			}
+
+			// Execution: humans are blocked. Until bots get a planning pass, their orders wait for the next Execution.
+			if (owner.IsBot)
+				heldOrders.Add((clientId, order));
+			else
+				blockedThisTurn++;
+
+			return false;
+		}
 
 		void ITick.Tick(Actor self)
 		{
@@ -120,8 +210,19 @@ namespace OpenRA.Mods.Common.Traits
 
 		void ITickWhilePaused.TickWhilePaused(Actor self)
 		{
-			if (Enabled && Phase == TurnPhase.Planning && --ticksLeftInPhase <= 0)
+			if (Enabled && Phase == TurnPhase.Planning && !PlayersToWaitFor.Any())
 				StartExecution();
+		}
+
+		void INotifyPlayerDisconnected.PlayerDisconnected(Actor self, Player p)
+		{
+			disconnected.Add(p);
+		}
+
+		void IChatCommand.InvokeCommand(string command, string arg)
+		{
+			if (command == "endturn" && world.LocalPlayer != null)
+				world.IssueOrder(new Order(EndTurnOrder, world.LocalPlayer.PlayerActor, false));
 		}
 	}
 }
