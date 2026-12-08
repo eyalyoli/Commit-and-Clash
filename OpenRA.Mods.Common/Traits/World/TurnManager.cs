@@ -298,7 +298,8 @@ namespace OpenRA.Mods.Common.Traits
 					continue;
 				}
 
-				if (!subject.IsInWorld)
+				// Player-actor orders (production, support powers) have no map position
+				if (!subject.IsInWorld || subject.OccupiesSpace == null)
 					continue;
 
 				// Orders without a target (deploy, stop, ...): a marker on the unit
