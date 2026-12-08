@@ -11,6 +11,7 @@
 | 4 | **Bots follow the same rules.** They plan during Planning, their orders are held like everyone's, they auto-submit, and they can't act during Execution. |
 | 5 | Lobby options (host decides): Turn-based on/off (default off) · Turn length 5/10/15/20/30s (default 10) · Planning time limit None/30/60/90/120s (default None). When the limit expires, everyone is auto-submitted. |
 | 6 | Players who disconnect, are defeated or are spectating never block a turn. |
+| 7 | **Real-time opening** (host option): the game starts as normal real-time play for a set time (e.g. None/2/3/5 min), then switches to turns. Every player is told the length at game start, and sees a countdown to the switch. |
 
 ## Why it fits the engine (verified)
 | # | Fact | Where |
@@ -29,6 +30,7 @@
 | 2 | `TurnManager` world trait | `OpenRA.Mods.Common/Traits/World/TurnManager.cs` | Lobby options, phase + turn number, execution tick counter, planning deadline (in net frames), set of players still to submit |
 | 3 | Order gate | `IValidateOrder` on TurnManager | Planning: store each unit order in a synced list and return false (held). Execution start: resolve the held orders in arrival order. Execution: return false (blocked). Special orders (chat, EndTurn, etc.) pass through. |
 | 4 | `EndTurn` order + player trait | `OpenRA.Mods.Common/Traits/Player/TurnParticipant.cs` | Subject = the player actor. Resolving it marks the player as submitted; when none are left → Execution. |
+| 4b | Real-time opening: lobby option for its length; TurnManager stays out of the way (no gate, no pause) until the opening ends on the same net frame for everyone, then starts turn 1 planning. Start announcement + countdown in the turn panel | Orders flow freely during the opening; the switch to Planning happens at the same tick on both clients; replay IN SYNC |
 | 5 | Bot planning pass | `ModularBot.cs` + TurnManager (host only) | At Planning start the host runs the bot modules' thinking, flushes their orders into the gate, and auto-submits. The damage-response path is blocked during Execution by the gate. |
 | 6 | UI | `Widgets/Logic/Ingame/TurnStatusLogic.cs` + chrome YAML + `fluent/*.ftl` | End Turn button + hotkey, phase label, execution countdown, planning countdown (if limit set), "waiting for: …". Commands are disabled during Execution. |
 | 7 | Planned-orders overlay | `OpenRA.Mods.Common/Traits/Render/` (modelled on `DrawLineToTarget.cs:46`) | During Planning, draws move/attack lines for the **local player's** held orders only. Other players' held orders are never rendered. Render-only (unsynced). |
@@ -50,4 +52,5 @@
 2. Re-ordering the same unit during Planning: the later order wins, because orders apply in sequence and a non-queued order replaces earlier ones. Shift-queued orders stack as usual.
 3. Orders from different players at the start of Execution apply in client order. In practice this only matters for things like two buildings placed on the same cell.
 4. **Spike needed for bots (phase 5):** bot modules run on per-tick interval counters, so one think call may produce nothing. The spike will tell us how many think passes a planning phase needs.
-5. Out of scope for v1: game saves (OpenRA already limits saves to one human), campaign/Lua missions, TD/D2k/TS mods.
+5. **Later (not planned yet):** a general game-start countdown for every multiplayer game type, not only turn mode. First check what OpenRA already does at game start.
+6. Out of scope for v1: game saves (OpenRA already limits saves to one human), campaign/Lua missions, TD/D2k/TS mods.
