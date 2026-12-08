@@ -74,3 +74,5 @@ label-turn-player-bot = AI
 label-turn-player-out = Out
 button-end-turn = End Turn
 button-end-turn-waiting = Waiting...
+
+label-turn-planned-icon = PLANNED

@@ -9,6 +9,7 @@
  */
 #endregion
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using OpenRA.Graphics;
@@ -147,6 +148,17 @@ namespace OpenRA.Mods.Common.Traits
 		public IEnumerable<string> PlannedProduction(Player p) => heldOrders
 			.Where(h => h.Order.Subject.Owner == p && h.Order.OrderString == "StartProduction")
 			.Select(h => h.Order.TargetString);
+
+		/// <summary>Items per actor type in the player's held StartProduction orders (ExtraData is the count).</summary>
+		public Dictionary<string, int> PlannedProductionCounts(Player p)
+		{
+			var counts = new Dictionary<string, int>();
+			foreach (var (_, order) in heldOrders)
+				if (order.OrderString == "StartProduction" && order.Subject.Owner == p && order.TargetString != null)
+					counts[order.TargetString] = counts.GetValueOrDefault(order.TargetString) + (int)Math.Max(1, order.ExtraData);
+
+			return counts;
+		}
 
 		static readonly HashSet<string> PlacementOrders = ["PlaceBuilding", "LineBuild", "PlacePlug"];
 

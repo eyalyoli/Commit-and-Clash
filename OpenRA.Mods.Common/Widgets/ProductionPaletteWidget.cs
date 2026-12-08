@@ -84,6 +84,11 @@ namespace OpenRA.Mods.Common.Widgets
 		[FluentReference]
 		public string HoldText = "";
 
+		[FluentReference]
+		public string PlannedText = "";
+
+		public readonly Color PlannedTextColor = Color.Cyan;
+
 		public readonly string InfiniteSymbol = "\u221E";
 
 		public int DisplayedIconCount { get; private set; }
@@ -185,6 +190,8 @@ namespace OpenRA.Mods.Common.Widgets
 			holdOffset = iconOffset - overlayFont.Measure(HoldText).ToVector2() / 2;
 			ReadyText = FluentProvider.GetMessage(ReadyText);
 			readyOffset = iconOffset - overlayFont.Measure(ReadyText).ToVector2() / 2;
+			if (!string.IsNullOrEmpty(PlannedText))
+				PlannedText = FluentProvider.GetMessage(PlannedText);
 
 			if (ChromeMetrics.TryGet("InfiniteOffset", out infiniteOffset))
 				infiniteOffset += QueuedOffset;
@@ -580,9 +587,23 @@ namespace OpenRA.Mods.Common.Widgets
 
 			Game.Renderer.DisableAntialiasingFilter();
 
+			// Turn mode: builds ordered this planning phase are held until everyone ends the turn.
+			var turnManager = World.WorldActor.TraitOrDefault<TurnManager>();
+			var planned = turnManager != null && turnManager.Enabled && turnManager.Phase == TurnPhase.Planning && World.LocalPlayer != null
+				? turnManager.PlannedProductionCounts(World.LocalPlayer)
+				: null;
+
 			// Overlays
 			foreach (var icon in icons.Values)
 			{
+				if (planned != null && !string.IsNullOrEmpty(PlannedText) && planned.TryGetValue(icon.Name, out var plannedCount))
+				{
+					var text = plannedCount > 1 ? $"{PlannedText} {plannedCount}" : PlannedText;
+					var size = overlayFont.Measure(text);
+					var pos = iconOffset - size.ToVector2() / 2;
+					overlayFont.DrawTextWithContrast(text, icon.Pos + pos, PlannedTextColor, Color.Black, 1);
+				}
+
 				var total = icon.Queued.Count;
 				if (total > 0)
 				{
