@@ -108,6 +108,10 @@ namespace OpenRA.Traits
 
 	[RequireExplicitImplementation]
 	public interface ITick { void Tick(Actor self); }
+
+	/// <summary>Called on world actor traits once per world tick while the world is paused (synced).</summary>
+	[RequireExplicitImplementation]
+	public interface ITickWhilePaused { void TickWhilePaused(Actor self); }
 	[RequireExplicitImplementation]
 	public interface ITickRender { void TickRender(WorldRenderer wr, Actor self); }
 	public interface IRender

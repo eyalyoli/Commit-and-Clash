@@ -20,8 +20,10 @@ export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH DOTNET_CLI_TELEMETRY_O
 | 4 | Full check (YAML lint + tests) | `make test` | ~90s |
 | 5 | One test class | see `docs/agents/build-run-test.md` §5 | — |
 | 6 | Two clients on one Mac | see `docs/agents/build-run-test.md` §7 | — |
+| 7 | Unattended bot-vs-bot (spectating) | `scripts/turn-tests/run-bots.sh [ticks] [map] ["lobby cmds"]`, e.g. `... 1500 ore-lord.oramap "option turnbased True"` | ~80s |
+| 8 | Determinism check of the latest replay | `scripts/turn-tests/verify-replay.sh [ticks]` → `IN SYNC` / `DESYNC` | ~80s |
 
-Logs: `~/Library/Application Support/OpenRA/Logs/` (`exception-*.log` on crash). RA game content is already installed.
+Logs: `~/Library/Application Support/OpenRA/Logs/` (`exception-*.log` on crash; turn phases log as `[turns]`, desyncs as `[desync]` in `debug.log`). Harness runs pop a game window for their duration; spectator view shows the whole map by design. RA game content is already installed.
 
 ## Read the doc for the area you touch (don't scan the code)
 | # | Doc | Covers |

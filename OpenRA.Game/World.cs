@@ -144,6 +144,7 @@ namespace OpenRA
 
 		public readonly IValidateOrder[] OrderValidators;
 		readonly INotifyPlayerDisconnected[] notifyDisconnected;
+		readonly ITickWhilePaused[] tickWhilePaused;
 
 		readonly GameInformation gameInfo;
 
@@ -207,6 +208,7 @@ namespace OpenRA
 			ControlGroups = WorldActor.Trait<IControlGroups>();
 			OrderValidators = WorldActor.TraitsImplementing<IValidateOrder>().ToArray();
 			notifyDisconnected = WorldActor.TraitsImplementing<INotifyPlayerDisconnected>().ToArray();
+			tickWhilePaused = WorldActor.TraitsImplementing<ITickWhilePaused>().ToArray();
 
 			LongBitSet<PlayerBitMask>.Reset();
 
@@ -396,9 +398,18 @@ namespace OpenRA
 			gameSaveTraitData[traitIndex] = yaml;
 		}
 
+		/// <summary>When true, PauseGame orders (hotkey, menu, /pause) are ignored: a synced trait owns the pause state.</summary>
+		public bool ManualPauseDisabled { get; set; }
+
+		/// <summary>Sets the pause state directly. Synced code only (e.g. a turn manager), never from UI.</summary>
+		public void SetSimulationPause(bool paused)
+		{
+			Paused = PredictedPaused = paused;
+		}
+
 		public void SetPauseState(bool paused)
 		{
-			if (IsGameOver)
+			if (IsGameOver || ManualPauseDisabled)
 				return;
 
 			IssueOrder(Order.FromTargetString("PauseGame", paused ? "Pause" : "UnPause", false));
@@ -449,6 +460,9 @@ namespace OpenRA
 
 				effects.DoTimed(e => e.Tick(this), "Effect");
 			}
+			else if (Paused)
+				foreach (var t in tickWhilePaused)
+					t.TickWhilePaused(WorldActor);
 
 			while (frameEndActions.Count != 0)
 				frameEndActions.Dequeue()(this);

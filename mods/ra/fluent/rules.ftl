@@ -1115,3 +1115,8 @@ label-ra-map-generator-choice-civilian-density-very-high =
    .label = Very High
 label-ra-map-generator-choice-civilian-density-max =
    .label = Maximum
+
+## TurnManager
+checkbox-turn-based =
+    .label = Turn-Based
+    .description = Simultaneous turns: everyone plans while the game is paused, then all orders play out together

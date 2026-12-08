@@ -1,6 +1,6 @@
 # Plan: simultaneous turns (WeGo) — v1
 
-**Status:** decisions locked 2026-12-08, ready to build. **Base:** branch `turn-based` @ `playtest-20261026`, RA mod.
+**Status:** phases 0–1 done (2026-12-08); next: phase 2. **Base:** branch `turn-based` @ `playtest-20261026`, RA mod.
 
 ## Rules (decided)
 | # | Rule |
@@ -37,8 +37,8 @@
 ## Phases (each = `make` + `make test` + manual LAN test with 2 clients on one Mac)
 | # | Phase | Done when |
 |---|-------|-----------|
-| 0 | Test harness: `Launch.Commands` (lobby commands, `;`-separated, sent on auto-start) + `Launch.ExitAfterTicks` (quit after N world ticks). Scripts in `scripts/turn-tests/`: bot-vs-bot single process, and host+spectator two-process run to catch desyncs | `scripts/turn-tests/run-bots.sh` runs unattended and exits; logs show bots played |
-| 1 | Engine hooks (a, b) + TurnManager with fixed 10s turns and auto-resume | Pause and run alternate in lockstep across 2 clients, with no desync |
+| 0 | Test harness: `Launch.Commands` (lobby commands, `;`-separated, sent on auto-start) + `Launch.ExitAfterTicks` (quit after N world ticks). Scripts in `scripts/turn-tests/`: bot-vs-bot single process, and host+spectator two-process run to catch desyncs | ✅ `run-bots.sh` + `verify-replay.sh` (replay re-sim compares sync hashes) |
+| 1 | Engine hooks (a, b) + TurnManager with fixed 10s turns and auto-resume | ✅ 10s execution / 3s auto-planning, 6 turns at exactly 250-tick steps; replay IN SYNC; turn mode off unchanged |
 | 2 | Order gate (hold/block) + `EndTurn` + submit rules (disconnect/defeat) | Units don't move until both press End Turn; quitting doesn't block |
 | 3 | UI + lobby options (on/off, turn length) + planned-orders overlay | Playable without chat or debug commands; my lines show, the opponent's don't |
 | 4 | Planning time limit (engine hook c + lobby option) | The turn auto-ends at the deadline on both clients at the same frame |

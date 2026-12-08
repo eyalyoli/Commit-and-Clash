@@ -56,6 +56,8 @@ namespace OpenRA.Mods.Common.LoadScreens
 				Game.BenchmarkMode(Launch.Benchmark);
 			}
 
+			Game.ExitAfterWorldTicks = Launch.ExitAfterTicks;
+
 			// Join a server directly
 			var connect = Launch.GetConnectEndPoint();
 			if (connect != null)
@@ -68,7 +70,6 @@ namespace OpenRA.Mods.Common.LoadScreens
 			// Start a map directly
 			if (!string.IsNullOrEmpty(Launch.Map))
 			{
-				Game.ExitAfterWorldTicks = Launch.ExitAfterTicks;
 				Game.LoadMap(Launch.Map, Launch.Commands);
 				return;
 			}
