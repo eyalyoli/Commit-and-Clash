@@ -1,0 +1,53 @@
+# Plan: simultaneous turns (WeGo) — v1
+
+**Status:** decisions locked 2026-12-08, ready to build. **Base:** branch `turn-based` @ `playtest-20261026`, RA mod.
+
+## Rules (decided)
+| # | Rule |
+|---|------|
+| 1 | Turn = **Planning** (world paused, everyone issues orders) → **Execution** (N sec of normal RTS sim) → Planning … The game starts in Planning. |
+| 2 | **Nothing a player orders takes effect until every required player has pressed End Turn.** All orders from the turn then apply together on the first Execution tick. |
+| 3 | During Execution **no orders are accepted** from humans or bots. Units still auto-target and return fire. |
+| 4 | **Bots follow the same rules.** They plan during Planning, their orders are held like everyone's, they auto-submit, and they can't act during Execution. |
+| 5 | Lobby options (host decides): Turn-based on/off (default off) · Turn length 5/10/15/20/30s (default 10) · Planning time limit None/30/60/90/120s (default None). When the limit expires, everyone is auto-submitted. |
+| 6 | Players who disconnect, are defeated or are spectating never block a turn. |
+
+## Why it fits the engine (verified)
+| # | Fact | Where |
+|---|------|-------|
+| 1 | Pause is already a lockstep order, applied on the same net frame on every client | `World.cs:399`, `UnitOrders.cs:217` |
+| 2 | While paused, net frames keep flowing, orders still arrive, and `World.Tick` is still called; only `WorldTick++` and actor/trait ticks stop | `World.cs:440`, `OrderManager.TryTick` |
+| 3 | Every world order passes through `IValidateOrder` in lockstep, so it can hold (defer) orders deterministically | `TraitsInterfaces.cs:151`, `UnitOrders.ResolveOrder` |
+| 4 | Disconnect hook runs in lockstep | `World.cs:549` → `INotifyPlayerDisconnected` |
+| 5 | Lobby options are trait-declared (`ILobbyOptions`) | `docs/agents/network-and-lobby.md` |
+| 6 | Bot logic is unsynced, runs only on the host, and acts **only** by issuing orders | `ModularBot.cs:64-104` |
+
+## Components
+| # | Piece | Where | What |
+|---|-------|-------|------|
+| 1 | Engine hooks | `OpenRA.Game/World.cs`, `Network/UnitOrders.cs` | (a) Public synced pause setter for TurnManager. (b) Ignore manual `PauseGame` while turn mode is on (hotkey, menu and `/pause` all use this order). (c) A "paused tick" interface called from `World.Tick` while paused, so the planning timer can count net frames deterministically. |
+| 2 | `TurnManager` world trait | `OpenRA.Mods.Common/Traits/World/TurnManager.cs` | Lobby options, phase + turn number, execution tick counter, planning deadline (in net frames), set of players still to submit |
+| 3 | Order gate | `IValidateOrder` on TurnManager | Planning: store each unit order in a synced list and return false (held). Execution start: resolve the held orders in arrival order. Execution: return false (blocked). Special orders (chat, EndTurn, etc.) pass through. |
+| 4 | `EndTurn` order + player trait | `OpenRA.Mods.Common/Traits/Player/TurnParticipant.cs` | Subject = the player actor. Resolving it marks the player as submitted; when none are left → Execution. |
+| 5 | Bot planning pass | `ModularBot.cs` + TurnManager (host only) | At Planning start the host runs the bot modules' thinking, flushes their orders into the gate, and auto-submits. The damage-response path is blocked during Execution by the gate. |
+| 6 | UI | `Widgets/Logic/Ingame/TurnStatusLogic.cs` + chrome YAML + `fluent/*.ftl` | End Turn button + hotkey, phase label, execution countdown, planning countdown (if limit set), "waiting for: …". Commands are disabled during Execution. |
+| 7 | Planned-orders overlay | `OpenRA.Mods.Common/Traits/Render/` (modelled on `DrawLineToTarget.cs:46`) | During Planning, draws move/attack lines for the **local player's** held orders only. Other players' held orders are never rendered. Render-only (unsynced). |
+| 8 | YAML wiring | `mods/ra/rules/world.yaml`, `player.yaml`, chrome | Register traits and lobby option labels |
+
+## Phases (each = `make` + `make test` + manual LAN test with 2 clients on one Mac)
+| # | Phase | Done when |
+|---|-------|-----------|
+| 0 | Test harness: `Launch.Commands` (lobby commands, `;`-separated, sent on auto-start) + `Launch.ExitAfterTicks` (quit after N world ticks). Scripts in `scripts/turn-tests/`: bot-vs-bot single process, and host+spectator two-process run to catch desyncs | `scripts/turn-tests/run-bots.sh` runs unattended and exits; logs show bots played |
+| 1 | Engine hooks (a, b) + TurnManager with fixed 10s turns and auto-resume | Pause and run alternate in lockstep across 2 clients, with no desync |
+| 2 | Order gate (hold/block) + `EndTurn` + submit rules (disconnect/defeat) | Units don't move until both press End Turn; quitting doesn't block |
+| 3 | UI + lobby options (on/off, turn length) + planned-orders overlay | Playable without chat or debug commands; my lines show, the opponent's don't |
+| 4 | Planning time limit (engine hook c + lobby option) | The turn auto-ends at the deadline on both clients at the same frame |
+| 5 | Bot planning pass | A skirmish vs bot works under the same rules |
+| 6 | Polish: phase-change sounds, replay check | A replay of a turn game plays back correctly |
+
+## Things to know
+1. **Your own planned orders show as lines during Planning (component 7). Opponents' don't.** Every client holds every player's orders, since lockstep needs that, so hiding is a UI rule, not real secrecy. A modified client could reveal them. That's acceptable for LAN with friends.
+2. Re-ordering the same unit during Planning: the later order wins, because orders apply in sequence and a non-queued order replaces earlier ones. Shift-queued orders stack as usual.
+3. Orders from different players at the start of Execution apply in client order. In practice this only matters for things like two buildings placed on the same cell.
+4. **Spike needed for bots (phase 5):** bot modules run on per-tick interval counters, so one think call may produce nothing. The spike will tell us how many think passes a planning phase needs.
+5. Out of scope for v1: game saves (OpenRA already limits saves to one human), campaign/Lua missions, TD/D2k/TS mods.
