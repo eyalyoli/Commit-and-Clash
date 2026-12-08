@@ -141,6 +141,8 @@ namespace OpenRA.Mods.Common.Traits
 
 		public bool IsDisconnected(Player p) => disconnected.Contains(p);
 
+		public int PlannedOrderCount(Player p) => heldOrders.Count(h => h.Order.Subject.Owner == p);
+
 		/// <summary>Humans who are still in the game. Bots, spectators, defeated and disconnected players never block a turn.</summary>
 		public bool MustSubmit(Player p) => p.Playable && !p.NonCombatant && !p.IsBot && !p.Spectating && !disconnected.Contains(p);
 
@@ -266,8 +268,15 @@ namespace OpenRA.Mods.Common.Traits
 			foreach (var (_, order) in heldOrders)
 			{
 				var subject = order.Subject;
-				if (subject.Owner != world.LocalPlayer || !subject.IsInWorld || order.Target.Type == TargetType.Invalid)
+				if (subject.Owner != world.LocalPlayer || !subject.IsInWorld)
 					continue;
+
+				// Orders without a target (deploy, stop, ...): a marker on the unit
+				if (order.Target.Type == TargetType.Invalid)
+				{
+					yield return new TargetLineRenderable([subject.CenterPosition, subject.CenterPosition], Color.Yellow, 1, 5);
+					continue;
+				}
 
 				// A non-queued order replaces earlier ones for the same unit, so restart its path from the unit
 				if (!order.Queued || !lastPoint.TryGetValue(subject, out var from))

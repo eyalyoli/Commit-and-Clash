@@ -42,6 +42,9 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 		[FluentReference]
 		const string NoTimeLimit = "label-turn-no-time-limit";
 
+		[FluentReference("count")]
+		const string PlannedOrders = "label-turn-planned-orders";
+
 		[FluentReference]
 		const string StatusReady = "label-turn-player-ready";
 
@@ -79,6 +82,10 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 			time.GetText = () => IsPlanning()
 				? noTimeLimit
 				: FluentProvider.GetMessage(TimeLeft, "time", WidgetUtils.FormatTime(turns.TicksLeftInPhase, world.Timestep));
+
+			var orders = widget.Get<LabelWidget>("ORDERS");
+			orders.IsVisible = () => IsPlanning() && world.LocalPlayer != null && turns.MustSubmit(world.LocalPlayer);
+			orders.GetText = () => FluentProvider.GetMessage(PlannedOrders, "count", turns.PlannedOrderCount(world.LocalPlayer));
 
 			// One row per player in the match
 			var statusReady = FluentProvider.GetMessage(StatusReady);

@@ -63,6 +63,10 @@ label-turn-planning = PLANNING - Turn { $turn }
 label-turn-executing = EXECUTING - Turn { $turn }
 label-turn-time-left = { $time } left
 label-turn-no-time-limit = No time limit
+label-turn-planned-orders = { $count ->
+    [one] 1 order planned
+   *[other] { $count } orders planned
+}
 label-turn-player-ready = Ready
 label-turn-player-planning = Planning...
 label-turn-player-bot = AI

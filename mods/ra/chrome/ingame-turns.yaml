@@ -18,9 +18,15 @@ Background@TURN_STATUS_PANEL:
 			Height: 18
 			Align: Center
 			Font: Regular
+		Label@ORDERS:
+			Y: 50
+			Width: PARENT_WIDTH
+			Height: 18
+			Align: Center
+			Font: Regular
 		Container@PLAYERS:
 			X: 25
-			Y: 56
+			Y: 76
 			Width: PARENT_WIDTH - 50
 			Children:
 				Label@PLAYER_TEMPLATE:
