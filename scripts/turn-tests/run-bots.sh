@@ -18,7 +18,7 @@ COMMANDS="spectate;slot_bot Multi0 0 normal;slot_bot Multi1 0 normal"
 
 START_MARKER=$(mktemp)
 cd "$ROOT"
-./launch-game.sh Game.Mod=ra Graphics.Mode=Windowed Sound.Mute=True \
+./launch-game.sh Game.Mod=ra Graphics.Mode=Windowed \
 	Launch.Map="$MAP" Launch.Commands="$COMMANDS" Launch.ExitAfterTicks="$TICKS" &
 PID=$!
 

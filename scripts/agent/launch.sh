@@ -13,7 +13,7 @@ COMMANDS="slot_bot Multi1 0 normal"
 [ -n "$EXTRA" ] && COMMANDS="$COMMANDS;$EXTRA"
 
 cd "$ROOT"
-nohup ./launch-game.sh Game.Mod=ra Graphics.Mode=Windowed Sound.Mute=True Launch.AgentPort="$PORT" \
+nohup ./launch-game.sh Game.Mod=ra Graphics.Mode=Windowed Launch.AgentPort="$PORT" \
 	Launch.Map="$MAP" Launch.Commands="$COMMANDS" > "${TMPDIR:-/tmp}/openra-agent-game.log" 2>&1 &
 echo "game pid $!"
 

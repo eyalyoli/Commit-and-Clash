@@ -60,6 +60,13 @@ namespace OpenRA.Mods.Common.LoadScreens
 			if (Launch.AgentPort > 0)
 				AgentBridge.Start(Launch.AgentPort);
 
+			// Automated sessions: silent, and the real mouse must not scroll the view. In memory only (settings were saved above)
+			if (Launch.AgentPort > 0 || Launch.ExitAfterTicks > 0)
+			{
+				Game.Sound.MuteAudio();
+				Game.Settings.Game.ViewportEdgeScroll = false;
+			}
+
 			// Join a server directly
 			var connect = Launch.GetConnectEndPoint();
 			if (connect != null)

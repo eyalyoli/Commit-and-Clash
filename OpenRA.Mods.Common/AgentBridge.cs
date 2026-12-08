@@ -10,6 +10,7 @@
 #endregion
 
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -28,7 +29,8 @@ namespace OpenRA.Mods.Common
 	/// <summary>
 	/// Dev tool: a local HTTP control API so an agent can drive and inspect a running game.
 	/// Enabled only with Launch.AgentPort; listens on 127.0.0.1. Requests are executed on the game thread.
-	/// Endpoints: GET /state[?all=1], GET /screenshot, POST /order, POST /click, POST /select, POST /chat.
+	/// Endpoints: GET /state[?all=1], GET /screenshot[?center=id|me][&amp;cell=x,y], POST /camera, POST /order,
+	/// POST /click, POST /select, POST /chat.
 	/// </summary>
 	public static class AgentBridge
 	{
@@ -79,7 +81,7 @@ namespace OpenRA.Mods.Common
 				body = reader.ReadToEnd();
 
 			var path = request.Url.AbsolutePath.TrimEnd('/');
-			var all = request.QueryString["all"] == "1";
+			var query = request.QueryString;
 
 			object result = null;
 			var status = 200;
@@ -89,7 +91,8 @@ namespace OpenRA.Mods.Common
 			{
 				try
 				{
-					result = Dispatch(path, body, all);
+					// Like UI input, agent commands are unsynced: they may only act on the world through orders
+					result = Sync.RunUnsynced(Game.CurrentWorld, () => Dispatch(path, body, query));
 				}
 				catch (Exception e)
 				{
@@ -141,15 +144,16 @@ namespace OpenRA.Mods.Common
 			}
 		}
 
-		static object Dispatch(string path, string body, bool all)
+		static object Dispatch(string path, string body, System.Collections.Specialized.NameValueCollection query)
 		{
 			var world = Game.CurrentWorld ?? throw new InvalidOperationException("no world loaded");
 			var args = string.IsNullOrWhiteSpace(body) ? default : JsonDocument.Parse(body).RootElement;
 
 			return path switch
 			{
-				"/state" => State(world, all),
-				"/screenshot" => Screenshot(),
+				"/state" => State(world, query["all"] == "1"),
+				"/screenshot" => Screenshot(world, query["center"], query["cell"]),
+				"/camera" => Camera(world, args),
 				"/order" => IssueOrder(world, args),
 				"/click" => Click(world, args),
 				"/select" => Select(world, args),
@@ -220,13 +224,61 @@ namespace OpenRA.Mods.Common
 			};
 		}
 
-		static object Screenshot()
+		/// <summary>Centers the view first if asked (actor id, "me" = my base or first unit, or a cell), then captures after a fresh render.</summary>
+		static object Screenshot(World world, string center, string cell)
 		{
+			var centered = false;
+			if (cell != null)
+			{
+				var xy = cell.Split(',');
+				centered = CenterOn(world, world.Map.CenterOfCell(new CPos(int.Parse(xy[0], NumberFormatInfo.InvariantInfo), int.Parse(xy[1], NumberFormatInfo.InvariantInfo))));
+			}
+			else if (center != null)
+				centered = CenterOn(world, ResolveCenter(world, center));
+
 			var dir = Path.Combine(Platform.SupportDir, "Screenshots", "agent");
 			Directory.CreateDirectory(dir);
 			var path = Path.Combine(dir, $"agent-{DateTime.UtcNow:yyyyMMdd-HHmmss-fff}.png");
-			Game.Renderer.SaveScreenshot(path);
+
+			// The screen buffer holds the last rendered frame: after moving the camera, wait for new frames
+			if (centered)
+				Game.RunAfterDelay(200, () => Game.Renderer.SaveScreenshot(path));
+			else
+				Game.Renderer.SaveScreenshot(path);
+
 			return new ScreenshotResult(path);
+		}
+
+		/// <summary>{"center": id | "me"} or {"cell": [x, y]}.</summary>
+		static object Camera(World world, JsonElement args)
+		{
+			var pos = args.TryGetProperty("cell", out var cell)
+				? world.Map.CenterOfCell(ToCell(cell))
+				: ResolveCenter(world, args.GetProperty("center").ToString());
+
+			CenterOn(world, pos);
+			return new { centeredOn = new[] { world.Map.CellContaining(pos).X, world.Map.CellContaining(pos).Y } };
+		}
+
+		static WPos ResolveCenter(World world, string center)
+		{
+			if (center == "me")
+			{
+				var mine = world.Actors.Where(a => a.Owner == world.LocalPlayer && a.IsInWorld && !a.IsDead && a.OccupiesSpace != null).ToList();
+				var focus = mine.FirstOrDefault(a => a.Info.HasTraitInfo<BuildingInfo>()) ?? mine.FirstOrDefault()
+					?? throw new InvalidOperationException("local player has no units");
+				return focus.CenterPosition;
+			}
+
+			var id = uint.Parse(center, NumberFormatInfo.InvariantInfo);
+			var actor = world.GetActorById(id) ?? throw new InvalidOperationException($"no actor {id}");
+			return actor.CenterPosition;
+		}
+
+		static bool CenterOn(World world, WPos pos)
+		{
+			Game.CurrentWorldRenderer.Viewport.Center(pos);
+			return true;
 		}
 
 		/// <summary>

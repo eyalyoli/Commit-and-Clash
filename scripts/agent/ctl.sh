@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Agent control API client. Game must run with Launch.AgentPort (see launch.sh).
 #   ctl.sh state [all]                 game state JSON (all=1: every actor, not just mine)
-#   ctl.sh shot                        screenshot; prints PNG path
+#   ctl.sh shot [me|<id>|x,y|none]     screenshot centered on my base (default), a unit, or a cell; prints PNG path
+#   ctl.sh camera <me|id> | <x> <y>    move the camera
 #   ctl.sh order '<json>'              raw order, e.g. '{"actor":123,"order":"Move","cell":[40,22]}'
 #   ctl.sh move <id> <x> <y>           move a unit (order API)
 #   ctl.sh deploy <id>                 DeployTransform (e.g. MCV)
@@ -22,7 +23,10 @@ post() { curl -s -m 15 -X POST -d "$2" "$API$1"; echo; }
 cmd=${1:-}; shift || true
 case "$cmd" in
 	state) [ "${1:-}" = all ] && get "/state?all=1" || get /state ;;
-	shot) get /screenshot ;;
+	shot)
+		t=${1:-me}
+		case "$t" in none) get /screenshot ;; *,*) get "/screenshot?cell=$t" ;; *) get "/screenshot?center=$t" ;; esac ;;
+	camera) [ $# -ge 2 ] && post /camera "{\"cell\":[$1,$2]}" || post /camera "{\"center\":\"$1\"}" ;;
 	order) post /order "$1" ;;
 	move) post /order "{\"actor\":$1,\"order\":\"Move\",\"cell\":[$2,$3]}" ;;
 	deploy) post /order "{\"actor\":$1,\"order\":\"DeployTransform\"}" ;;
@@ -36,5 +40,5 @@ case "$cmd" in
 	clickxy) post /click "{\"x\":$1,\"y\":$2,\"button\":\"${3:-left}\"}" ;;
 	chat) post /chat "{\"text\":\"$1\"}" ;;
 	quit) pkill -f "bin/OpenRA.dll" && echo stopped ;;
-	*) sed -n '2,16p' "$0"; exit 1 ;;
+	*) sed -n '2,18p' "$0"; exit 1 ;;
 esac

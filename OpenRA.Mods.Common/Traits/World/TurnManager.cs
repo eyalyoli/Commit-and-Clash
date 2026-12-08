@@ -72,7 +72,7 @@ namespace OpenRA.Mods.Common.Traits
 		public readonly int TurnLengthDropdownDisplayOrder = 0;
 
 		[Desc("Orders that bypass the turn gate and resolve immediately.")]
-		public readonly HashSet<string> UngatedOrders = ["EndTurn", "Surrender"];
+		public readonly HashSet<string> UngatedOrders = ["EndTurn", "Surrender", "CreateGroup"];
 
 		IEnumerable<LobbyOption> ILobbyOptions.LobbyOptions(MapPreview map)
 		{

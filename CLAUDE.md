@@ -25,6 +25,20 @@ export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH DOTNET_CLI_TELEMETRY_O
 
 Logs: `~/Library/Application Support/OpenRA/Logs/` (`exception-*.log` on crash; turn phases log as `[turns]`, desyncs as `[desync]` in `debug.log`). Harness runs pop a game window for their duration; spectator view shows the whole map by design. RA game content is already installed.
 
+## Driving the game yourself (agent control API)
+Launch you-vs-bot with the API on, then send commands. Commands go through the same path as real UI input.
+```sh
+scripts/agent/launch.sh                       # ore-lord, turn mode on, API on 127.0.0.1:5555
+scripts/agent/ctl.sh state                    # JSON: phase/turn, players, my actors (ids, cells), production
+scripts/agent/ctl.sh shot [me|<id>|x,y]       # centered screenshot → PNG path (Read it to look)
+scripts/agent/ctl.sh select <id>; scripts/agent/ctl.sh clickcell <x> <y> right   # real mouse order
+scripts/agent/ctl.sh click END_TURN           # click a UI button by widget id
+scripts/agent/ctl.sh quit
+```
+- Default mouse style: **left = select, right = command**.
+- Automated sessions (agent or `ExitAfterTicks`) mute audio and disable edge-scroll **in memory only**. Never pass settings such as `Sound.Mute=True` on the command line: CLI settings are saved to the user's `settings.yaml`.
+- Screenshots are Retina (2× pixels); click coordinates are UI units (1024×768).
+
 ## Read the doc for the area you touch (don't scan the code)
 | # | Doc | Covers |
 |---|-----|--------|

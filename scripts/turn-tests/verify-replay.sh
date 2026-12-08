@@ -16,7 +16,7 @@ export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH
 echo "replay: $REPLAY"
 START_MARKER=$(mktemp)
 cd "$ROOT"
-./launch-game.sh Game.Mod=ra Graphics.Mode=Windowed Sound.Mute=True \
+./launch-game.sh Game.Mod=ra Graphics.Mode=Windowed \
 	Launch.Replay="$REPLAY" Launch.ExitAfterTicks="$TICKS" > /dev/null 2>&1 &
 PID=$!
 
