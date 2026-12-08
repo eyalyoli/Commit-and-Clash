@@ -143,6 +143,13 @@ namespace OpenRA.Mods.Common.Traits
 
 		public int PlannedOrderCount(Player p) => heldOrders.Count(h => h.Order.Subject.Owner == p);
 
+		/// <summary>Actor types the player ordered built this turn (production orders), in order.</summary>
+		public IEnumerable<string> PlannedProduction(Player p) => heldOrders
+			.Where(h => h.Order.Subject.Owner == p && h.Order.OrderString == "StartProduction")
+			.Select(h => h.Order.TargetString);
+
+		static readonly HashSet<string> PlacementOrders = ["PlaceBuilding", "LineBuild", "PlacePlug"];
+
 		/// <summary>Humans who are still in the game. Bots, spectators, defeated and disconnected players never block a turn.</summary>
 		public bool MustSubmit(Player p) => p.Playable && !p.NonCombatant && !p.IsBot && !p.Spectating && !disconnected.Contains(p);
 
@@ -268,7 +275,30 @@ namespace OpenRA.Mods.Common.Traits
 			foreach (var (_, order) in heldOrders)
 			{
 				var subject = order.Subject;
-				if (subject.Owner != world.LocalPlayer || !subject.IsInWorld)
+				if (subject.Owner != world.LocalPlayer)
+					continue;
+
+				// Planned building placement: outline the footprint
+				if (PlacementOrders.Contains(order.OrderString))
+				{
+					var bi = world.Map.Rules.Actors[order.TargetString].TraitInfoOrDefault<BuildingInfo>();
+					if (bi == null)
+						continue;
+
+					var topLeft = world.Map.CellContaining(order.Target.CenterPosition);
+					foreach (var cell in bi.Tiles(topLeft))
+					{
+						var c = world.Map.CenterOfCell(cell);
+						yield return new TargetLineRenderable([
+							c + new WVec(-512, -512, 0), c + new WVec(512, -512, 0),
+							c + new WVec(512, 512, 0), c + new WVec(-512, 512, 0), c + new WVec(-512, -512, 0)
+						], Color.Cyan, 1, 1);
+					}
+
+					continue;
+				}
+
+				if (!subject.IsInWorld)
 					continue;
 
 				// Orders without a target (deploy, stop, ...): a marker on the unit

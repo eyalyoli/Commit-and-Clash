@@ -67,6 +67,7 @@ label-turn-planned-orders = { $count ->
     [one] 1 order planned
    *[other] { $count } orders planned
 }
+label-turn-planned-builds = Queued: { $items }
 label-turn-player-ready = Ready
 label-turn-player-planning = Planning...
 label-turn-player-bot = AI

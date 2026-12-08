@@ -45,6 +45,9 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 		[FluentReference("count")]
 		const string PlannedOrders = "label-turn-planned-orders";
 
+		[FluentReference("items")]
+		const string PlannedBuilds = "label-turn-planned-builds";
+
 		[FluentReference]
 		const string StatusReady = "label-turn-player-ready";
 
@@ -86,6 +89,21 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 			var orders = widget.Get<LabelWidget>("ORDERS");
 			orders.IsVisible = () => IsPlanning() && world.LocalPlayer != null && turns.MustSubmit(world.LocalPlayer);
 			orders.GetText = () => FluentProvider.GetMessage(PlannedOrders, "count", turns.PlannedOrderCount(world.LocalPlayer));
+
+			var builds = widget.Get<LabelWidget>("BUILDS");
+			string BuildNames()
+			{
+				var names = turns.PlannedProduction(world.LocalPlayer).Select(n =>
+				{
+					var tooltip = world.Map.Rules.Actors[n].TraitInfos<TooltipInfo>().FirstOrDefault(t => t.EnabledByDefault);
+					return tooltip != null ? FluentProvider.GetMessage(tooltip.Name) : n;
+				});
+
+				return string.Join(", ", names);
+			}
+
+			builds.IsVisible = () => orders.IsVisible() && turns.PlannedProduction(world.LocalPlayer).Any();
+			builds.GetText = () => FluentProvider.GetMessage(PlannedBuilds, "items", BuildNames());
 
 			// One row per player in the match
 			var statusReady = FluentProvider.GetMessage(StatusReady);

@@ -165,7 +165,8 @@ namespace OpenRA.Mods.Common.Orders
 
 		protected virtual IEnumerable<Order> InnerOrder(World world, CPos cell, MouseInput mi)
 		{
-			if (world.Paused)
+			// A turn-mode pause is for planning: placement orders are held by the TurnManager
+			if (world.Paused && !world.ManualPauseDisabled)
 				yield break;
 
 			var owner = Queue.Actor.Owner;

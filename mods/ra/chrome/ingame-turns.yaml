@@ -2,7 +2,7 @@ Background@TURN_STATUS_PANEL:
 	Logic: TurnStatusLogic
 	X: (WINDOW_WIDTH - WIDTH) / 2
 	Y: 10
-	Width: 300
+	Width: 380
 	Height: 120
 	Background: dialog
 	Children:
@@ -24,9 +24,16 @@ Background@TURN_STATUS_PANEL:
 			Height: 18
 			Align: Center
 			Font: Regular
+		Label@BUILDS:
+			X: 15
+			Y: 68
+			Width: PARENT_WIDTH - 30
+			Height: 18
+			Align: Center
+			Font: Small
 		Container@PLAYERS:
 			X: 25
-			Y: 76
+			Y: 92
 			Width: PARENT_WIDTH - 50
 			Children:
 				Label@PLAYER_TEMPLATE:
