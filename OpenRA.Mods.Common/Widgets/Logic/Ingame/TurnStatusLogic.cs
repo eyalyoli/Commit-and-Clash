@@ -24,7 +24,45 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 		{
 			var turnManager = world.WorldActor.TraitOrDefault<TurnManager>();
 			if (turnManager != null && turnManager.Enabled)
+			{
 				Game.LoadWidget(world, "TURN_STATUS_PANEL", widget, []);
+				Game.LoadWidget(world, "TURN_COUNTDOWN", widget, []);
+			}
+		}
+	}
+
+	/// <summary>Big center-screen countdown: shown when Setup starts and for its last seconds.</summary>
+	public class TurnCountdownLogic : ChromeLogic
+	{
+		[FluentReference]
+		const string SetupTitle = "label-turn-countdown-setup";
+
+		[FluentReference]
+		const string EndingTitle = "label-turn-countdown-ending";
+
+		const int ShowAtStartSeconds = 5;
+		const int ShowAtEndSeconds = 10;
+
+		[ObjectCreator.UseCtor]
+		public TurnCountdownLogic(Widget widget, World world)
+		{
+			var turns = world.WorldActor.Trait<TurnManager>();
+			int SecondsLeft() => (turns.TicksLeftInPhase * world.Timestep + 999) / 1000;
+			bool Starting() => (turns.SetupLength - turns.TicksLeftInPhase) * world.Timestep < ShowAtStartSeconds * 1000;
+
+			widget.IsVisible = () => turns.InSetup && (Starting() || SecondsLeft() <= ShowAtEndSeconds);
+
+			var setupTitle = FluentProvider.GetMessage(SetupTitle);
+			var endingTitle = FluentProvider.GetMessage(EndingTitle);
+			var title = widget.Get<LabelWidget>("TITLE");
+			title.GetText = () => Starting() ? setupTitle : endingTitle;
+			title.GetColor = () => Color.FromArgb(120, 200, 255);
+
+			var count = widget.Get<LabelWidget>("COUNT");
+			count.GetText = () => SecondsLeft() <= ShowAtEndSeconds
+				? SecondsLeft().ToString(System.Globalization.CultureInfo.InvariantCulture)
+				: WidgetUtils.FormatTime(turns.TicksLeftInPhase, world.Timestep);
+			count.GetColor = () => SecondsLeft() <= 3 ? Color.FromArgb(255, 90, 60) : Color.White;
 		}
 	}
 

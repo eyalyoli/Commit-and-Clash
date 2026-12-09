@@ -63,6 +63,8 @@ label-turn-planning = PLANNING - Turn { $turn }
 label-turn-executing = EXECUTING - Turn { $turn }
 label-turn-setup = SETUP - real-time play
 label-turn-setup-time-left = Turns start in { $time }
+label-turn-countdown-setup = SETUP TIME - build your base
+label-turn-countdown-ending = TURNS START IN
 notification-setup-started = { $minutes ->
     [one] Setup: 1 minute of real-time play, then simultaneous turns begin.
    *[other] Setup: { $minutes } minutes of real-time play, then simultaneous turns begin.

@@ -45,3 +45,24 @@ Background@TURN_STATUS_PANEL:
 			Width: 160
 			Height: 28
 			Font: Bold
+
+Container@TURN_COUNTDOWN:
+	Logic: TurnCountdownLogic
+	X: (WINDOW_WIDTH - WIDTH) / 2
+	Y: WINDOW_HEIGHT / 2 - 140
+	Width: 500
+	Height: 110
+	Children:
+		Label@TITLE:
+			Width: PARENT_WIDTH
+			Height: 30
+			Align: Center
+			Font: BigBold
+			Contrast: true
+		Label@COUNT:
+			Y: 40
+			Width: PARENT_WIDTH
+			Height: 60
+			Align: Center
+			Font: Title
+			Contrast: true
