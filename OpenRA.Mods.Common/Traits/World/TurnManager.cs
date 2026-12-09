@@ -163,6 +163,9 @@ namespace OpenRA.Mods.Common.Traits
 	{
 		public const string EndTurnOrder = "EndTurn";
 
+		/// <summary>Planning only: drops the player's last planned placement of TargetString. Never reaches a trait.</summary>
+		public const string UnplanPlacementOrder = "UnplanPlacement";
+
 		[FluentReference]
 		const string EndTurnDescription = "description-end-turn";
 
@@ -223,6 +226,9 @@ namespace OpenRA.Mods.Common.Traits
 		/// <summary>True when the host set a planning time limit.</summary>
 		public bool HasPlanningLimit => planningLimitTicks > 0;
 
+		/// <summary>Length of the Setup phase in ticks (0 = no setup).</summary>
+		public int SetupLength => setupTicks;
+
 		/// <summary>Ticks left in the current phase, for UI (Planning: only when there is a limit).</summary>
 		public int TicksLeftInPhase => ticksLeftInPhase;
 
@@ -252,6 +258,12 @@ namespace OpenRA.Mods.Common.Traits
 		}
 
 		static readonly HashSet<string> PlacementOrders = ["PlaceBuilding", "LineBuild", "PlacePlug"];
+
+		static bool IsPlacementOf(Order order, Player p, string item) =>
+			PlacementOrders.Contains(order.OrderString) && order.Subject.Owner == p && order.TargetString == item;
+
+		/// <summary>How many placements of this actor type the player planned this turn.</summary>
+		public int PlannedPlacements(Player p, string item) => heldOrders.Count(h => IsPlacementOf(h.Order, p, item));
 
 		/// <summary>Players (humans and bots) still in the game. Spectators, defeated and disconnected players never block a turn.</summary>
 		public bool MustSubmit(Player p) => p.Playable && !p.NonCombatant && !p.Spectating && !disconnected.Contains(p);
@@ -339,9 +351,24 @@ namespace OpenRA.Mods.Common.Traits
 			heldOrders.Clear();
 		}
 
-		/// <summary>Refuse at planning time a build the player can't start now, so it never shows as planned.</summary>
-		static bool CanPlan(Order order)
+		/// <summary>
+		/// Refuse at planning time an order that can't work when released: a build the player can't start now,
+		/// or a placement beyond the items that are ready (each ready item can be placed once).
+		/// </summary>
+		bool CanPlan(Order order)
 		{
+			if (PlacementOrders.Contains(order.OrderString))
+			{
+				// ExtraData is the actor holding the production queue
+				var queueActor = world.GetActorById(order.ExtraData);
+				if (queueActor == null || order.TargetString == null)
+					return false;
+
+				var ready = queueActor.TraitsImplementing<ProductionQueue>()
+					.Sum(q => q.AllQueued().Count(i => i.Done && i.Item == order.TargetString));
+				return ready > PlannedPlacements(order.Subject.Owner, order.TargetString);
+			}
+
 			if (order.OrderString != "StartProduction")
 				return true;
 
@@ -363,7 +390,16 @@ namespace OpenRA.Mods.Common.Traits
 			if (Phase == TurnPhase.Planning)
 			{
 				// A player who already ended their turn is committed
-				if (!submitted.Contains(owner) && CanPlan(order))
+				if (order.OrderString == UnplanPlacementOrder)
+				{
+					var i = heldOrders.FindLastIndex(h => IsPlacementOf(h.Order, owner, order.TargetString));
+					if (!submitted.Contains(owner) && i >= 0)
+					{
+						heldOrders.RemoveAt(i);
+						Log.Write("debug", $"[turns] turn {TurnNumber}: {owner.ResolvedPlayerName} unplanned a {order.TargetString} placement");
+					}
+				}
+				else if (!submitted.Contains(owner) && CanPlan(order))
 				{
 					heldOrders.Add((clientId, order));
 					Log.Write("debug", $"[turns] turn {TurnNumber}: held {order.OrderString} for {order.Subject.Info.Name} " +

@@ -309,7 +309,8 @@ namespace OpenRA.Mods.Common.Widgets
 
 			var actor = World.Map.Rules.Actors[item.Item];
 
-			if (item.Done && actor.HasTraitInfo<BuildingInfo>())
+			// Turn mode: each ready item can be placed once per planning phase
+			if (item.Done && actor.HasTraitInfo<BuildingInfo>() && PlannedPlacements(item.Item) < ReadyCount(item.Item))
 			{
 				World.OrderGenerator = new PlaceBuildingOrderGenerator(CurrentQueue, item.Item, worldRenderer);
 				return true;
@@ -323,8 +324,23 @@ namespace OpenRA.Mods.Common.Widgets
 			PickUpCompletedBuildingIcon(CurrentQueue.CurrentItem());
 		}
 
+		/// <summary>Placements of this actor type the local player planned this turn (0 outside turn-mode planning).</summary>
+		int PlannedPlacements(string name)
+		{
+			var turnManager = World.WorldActor.TraitOrDefault<TurnManager>();
+			return turnManager != null && turnManager.Enabled && turnManager.Phase == TurnPhase.Planning && World.LocalPlayer != null
+				? turnManager.PlannedPlacements(World.LocalPlayer, name)
+				: 0;
+		}
+
+		int ReadyCount(string name) => CurrentQueue.AllQueued().Count(i => i.Done && i.Item == name);
+
 		bool HandleLeftClick(ProductionItem item, ProductionIcon icon, int handleCount, Modifiers modifiers)
 		{
+			// Turn mode: a ready item that is already placed for this turn can't be picked up again
+			if (item != null && item.Done && PlannedPlacements(icon.Name) >= ReadyCount(icon.Name))
+				return false;
+
 			if (PickUpCompletedBuildingIcon(item))
 			{
 				Game.Sound.PlayNotification(World.Map.Rules, World.LocalPlayer, "Sounds", ClickSound, null);
@@ -395,6 +411,13 @@ namespace OpenRA.Mods.Common.Widgets
 				return false;
 
 			Game.Sound.PlayNotification(World.Map.Rules, World.LocalPlayer, "Sounds", ClickSound, null);
+
+			// Turn mode: right-click undoes a planned placement instead of cancelling the ready item
+			if (PlannedPlacements(icon.Name) > 0)
+			{
+				World.IssueOrder(new Order(TurnManager.UnplanPlacementOrder, CurrentQueue.Actor.Owner.PlayerActor, false) { TargetString = icon.Name });
+				return true;
+			}
 
 			if (CurrentQueue.Info.DisallowPaused || item.Paused || item.Done || item.TotalCost == item.RemainingCost || !item.Started)
 			{
@@ -611,7 +634,14 @@ namespace OpenRA.Mods.Common.Widgets
 					var waiting = !CurrentQueue.IsProducing(first) && !first.Done;
 					if (first.Done)
 					{
-						if (CurrentQueue is not BulkProductionQueue)
+						// Turn mode: once every ready item is placed for this turn, show PLANNED instead of READY
+						var placed = PlannedPlacements(icon.Name);
+						if (placed > 0 && placed >= icon.Queued.Count(i => i.Done) && !string.IsNullOrEmpty(PlannedText))
+						{
+							var size = overlayFont.Measure(PlannedText);
+							overlayFont.DrawTextWithContrast(PlannedText, icon.Pos + iconOffset - size.ToVector2() / 2, PlannedTextColor, Color.Black, 1);
+						}
+						else if (CurrentQueue is not BulkProductionQueue)
 						{
 							if (ReadyTextStyle == ReadyTextStyleOptions.Solid || orderManager.LocalFrameNumber * worldRenderer.World.Timestep / 360 % 2 == 0)
 								overlayFont.DrawTextWithContrast(ReadyText, icon.Pos + readyOffset, TextColor, Color.Black, 1);
