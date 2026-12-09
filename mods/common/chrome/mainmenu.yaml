@@ -29,6 +29,24 @@ Container@MAINMENU:
 			Align: Center
 			Font: Regular
 			Shadow: true
+		Label@GAME_TITLE:
+			X: WINDOW_WIDTH - 296
+			Y: 296 + 8
+			Width: 296 - 20
+			Height: 26
+			Align: Center
+			Font: BigBold
+			Shadow: true
+			Text: label-game-title
+		Label@GAME_CREDIT:
+			X: WINDOW_WIDTH - 296
+			Y: 296 + 36
+			Width: 296 - 20
+			Height: 20
+			Align: Center
+			Font: Small
+			Shadow: true
+			Text: label-game-credit
 		Container@MENUS:
 			X: 13 + (WINDOW_WIDTH - 522) / 4 - WIDTH / 2
 			Y: WINDOW_HEIGHT / 2 - HEIGHT / 2
