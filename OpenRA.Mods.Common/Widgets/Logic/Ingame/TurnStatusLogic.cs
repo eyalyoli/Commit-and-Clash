@@ -116,6 +116,7 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 		const int BottomPadding = 12;
 
 		readonly Widget panel;
+		readonly Widget phaseLabel;
 		readonly Widget[] rows;
 		readonly Widget players;
 		readonly Widget endTurn;
@@ -124,6 +125,7 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 		public TurnStatusLogic(Widget widget, World world)
 		{
 			panel = widget;
+			phaseLabel = widget.Get("PHASE");
 			var turns = world.WorldActor.Trait<TurnManager>();
 			bool IsPlanning() => turns.Phase == TurnPhase.Planning;
 
@@ -160,7 +162,7 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 				return WidgetUtils.TruncateText(text, builds.Bounds.Width, buildsFont);
 			}
 
-			builds.IsVisible = () => orders.IsVisible() && turns.PlannedProduction(world.LocalPlayer).Any();
+			builds.IsVisible = () => orders.IsVisible() && turns.PlannedProductionCounts(world.LocalPlayer).Count > 0;
 			builds.GetText = BuildNames;
 
 			// One row per player in the match
@@ -228,7 +230,7 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 		/// <summary>Stack the visible rows under the title, so hidden ones leave no gap.</summary>
 		public override void Tick()
 		{
-			var y = panel.Get("PHASE").Bounds.Bottom;
+			var y = phaseLabel.Bounds.Bottom;
 			foreach (var row in rows)
 			{
 				if (!row.IsVisible())

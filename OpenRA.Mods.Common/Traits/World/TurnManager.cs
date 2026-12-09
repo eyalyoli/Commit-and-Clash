@@ -253,7 +253,8 @@ namespace OpenRA.Mods.Common.Traits
 		/// <summary>
 		/// The player's held orders that will still matter when released. A unit's later non-queued activity order
 		/// (a targeted order such as move or attack, or Stop, Scatter or Deploy) cancels its earlier activity orders,
-		/// so those are left out. Other orders (stance, production, player-level) always count.
+		/// so those are left out. Other orders (stance, production, player-level) always count. This is a preview:
+		/// a superseding order that turns out to do nothing at release (Unload with no passengers) is still assumed to cancel.
 		/// </summary>
 		public IEnumerable<Order> EffectivePlannedOrders(Player p)
 		{
@@ -267,28 +268,42 @@ namespace OpenRA.Mods.Common.Traits
 		}
 
 		/// <summary>Targetless orders that replace a unit's current activity when not queued.</summary>
-		static readonly HashSet<string> TargetlessActivityOrders = ["Stop", "Scatter", "DeployTransform", "Unload"];
+		static readonly HashSet<string> TargetlessActivityOrders =
+			["Stop", "Scatter", "DeployTransform", "GrantConditionOnDeploy", "Unload", "ReturnToBase"];
+
+		/// <summary>Targeted orders that don't touch the unit's current activity.</summary>
+		static readonly HashSet<string> TargetedNonActivityOrders = ["Disguise", "BeginMinefield", "SetRallyPoint"];
 
 		static bool IsUnitActivityOrder(Order o)
 		{
-			if (!o.Subject.IsInWorld || o.Subject.OccupiesSpace == null || PlacementOrders.Contains(o.OrderString))
+			if (!o.Subject.IsInWorld || o.Subject.OccupiesSpace == null
+				|| PlacementOrders.Contains(o.OrderString) || TargetedNonActivityOrders.Contains(o.OrderString))
 				return false;
 
 			return o.Target.Type != TargetType.Invalid || TargetlessActivityOrders.Contains(o.OrderString);
 		}
 
-		/// <summary>Actor types the player ordered built this turn (production orders), in order.</summary>
-		public IEnumerable<string> PlannedProduction(Player p) => heldOrders
-			.Where(h => h.Order.Subject.Owner == p && h.Order.OrderString == "StartProduction")
-			.Select(h => h.Order.TargetString);
-
-		/// <summary>Items per actor type in the player's held StartProduction orders (ExtraData is the count).</summary>
+		/// <summary>
+		/// Items per actor type the player will have ordered once this turn's held orders resolve: held StartProduction
+		/// counts (ExtraData) minus held CancelProduction counts, without going below zero.
+		/// </summary>
 		public Dictionary<string, int> PlannedProductionCounts(Player p)
 		{
 			var counts = new Dictionary<string, int>();
 			foreach (var (_, order) in heldOrders)
-				if (order.OrderString == "StartProduction" && order.Subject.Owner == p && order.TargetString != null)
-					counts[order.TargetString] = counts.GetValueOrDefault(order.TargetString) + (int)Math.Max(1, order.ExtraData);
+			{
+				if (order.Subject.Owner != p || order.TargetString == null)
+					continue;
+
+				var n = (int)Math.Max(1, order.ExtraData);
+				if (order.OrderString == "StartProduction")
+					counts[order.TargetString] = counts.GetValueOrDefault(order.TargetString) + n;
+				else if (order.OrderString == "CancelProduction" && counts.TryGetValue(order.TargetString, out var c))
+					counts[order.TargetString] = Math.Max(0, c - n);
+			}
+
+			foreach (var item in counts.Where(kv => kv.Value == 0).Select(kv => kv.Key).ToList())
+				counts.Remove(item);
 
 			return counts;
 		}
