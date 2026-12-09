@@ -268,6 +268,20 @@ namespace OpenRA.Mods.Common.Traits
 		static bool IsPlacementOf(Order order, Player p, string item) =>
 			PlacementOrders.Contains(order.OrderString) && order.Subject.Owner == p && order.TargetString == item;
 
+		/// <summary>
+		/// Ready items of this type in the actor's production queues once this turn's planned cancels resolve.
+		/// A cancel removes the newest item of its type, so it only takes a ready one when no unfinished one is left.
+		/// </summary>
+		public int ReadyAfterPlannedCancels(Actor queueActor, string item)
+		{
+			var queued = queueActor.TraitsImplementing<ProductionQueue>().SelectMany(q => q.AllQueued()).Where(i => i.Item == item).ToList();
+			var cancels = heldOrders
+				.Where(h => h.Order.OrderString == "CancelProduction" && h.Order.Subject == queueActor && h.Order.TargetString == item)
+				.Sum(h => (int)Math.Max(1, h.Order.ExtraData));
+
+			return Math.Max(0, Math.Min(queued.Count(i => i.Done), queued.Count - cancels));
+		}
+
 		/// <summary>How many placements of this actor type the player planned this turn.</summary>
 		public int PlannedPlacements(Player p, string item) => heldOrders.Count(h => IsPlacementOf(h.Order, p, item));
 
@@ -370,12 +384,7 @@ namespace OpenRA.Mods.Common.Traits
 				if (queueActor == null || order.TargetString == null)
 					return false;
 
-				// A planned cancel of the item uses it up as well
-				var ready = queueActor.TraitsImplementing<ProductionQueue>()
-					.Sum(q => q.AllQueued().Count(i => i.Done && i.Item == order.TargetString));
-				var cancels = heldOrders.Where(h => h.Order.OrderString == "CancelProduction" && h.Order.Subject.Owner == order.Subject.Owner
-					&& h.Order.TargetString == order.TargetString).Sum(h => (int)Math.Max(1, h.Order.ExtraData));
-				return ready - cancels > PlannedPlacements(order.Subject.Owner, order.TargetString);
+				return ReadyAfterPlannedCancels(queueActor, order.TargetString) > PlannedPlacements(order.Subject.Owner, order.TargetString);
 			}
 
 			if (order.OrderString != "StartProduction")

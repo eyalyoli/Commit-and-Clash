@@ -333,7 +333,14 @@ namespace OpenRA.Mods.Common.Widgets
 				: 0;
 		}
 
-		int ReadyCount(string name) => CurrentQueue.AllQueued().Count(i => i.Done && i.Item == name);
+		/// <summary>Ready items of this type; in turn-mode planning, those left after the planned cancels.</summary>
+		int ReadyCount(string name)
+		{
+			var turnManager = World.WorldActor.TraitOrDefault<TurnManager>();
+			return turnManager != null && turnManager.Enabled && turnManager.Phase == TurnPhase.Planning
+				? turnManager.ReadyAfterPlannedCancels(CurrentQueue.Actor, name)
+				: CurrentQueue.AllQueued().Count(i => i.Done && i.Item == name);
+		}
 
 		bool HandleLeftClick(ProductionItem item, ProductionIcon icon, int handleCount, Modifiers modifiers)
 		{
@@ -620,7 +627,7 @@ namespace OpenRA.Mods.Common.Widgets
 			foreach (var icon in icons.Values)
 			{
 				// Turn mode: one PLANNED label for planned builds and planned placements of ready items
-				var readyCount = icon.Queued.Count(i => i.Done);
+				var readyCount = icon.Queued.Any(i => i.Done) ? ReadyCount(icon.Name) : 0;
 				var placed = readyCount > 0 ? PlannedPlacements(icon.Name) : 0;
 				var allPlaced = placed > 0 && placed >= readyCount;
 				var plannedCount = (planned != null ? planned.GetValueOrDefault(icon.Name) : 0) + placed;
