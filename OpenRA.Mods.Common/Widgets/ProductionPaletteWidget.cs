@@ -464,6 +464,10 @@ namespace OpenRA.Mods.Common.Widgets
 
 		bool HandleEvent(ProductionIcon icon, MouseButton btn, Modifiers modifiers)
 		{
+			// Turn mode: no orders now, so no click sound or notification either
+			if (TurnManager.LocalOrdersLocked(World))
+				return true;
+
 			var startCount = modifiers.HasModifier(Modifiers.Shift) ? 5 : 1;
 
 			// PERF: avoid an unnecessary enumeration by casting back to its known type

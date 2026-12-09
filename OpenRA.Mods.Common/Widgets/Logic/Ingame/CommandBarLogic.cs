@@ -307,6 +307,9 @@ namespace OpenRA.Mods.Common.Widgets
 
 		void PerformKeyboardOrderOnSelection(Func<Actor, Order> f)
 		{
+			if (TurnManager.LocalOrdersLocked(world))
+				return;
+
 			UpdateStateIfNecessary();
 
 			var orders = selectedActors
@@ -321,6 +324,9 @@ namespace OpenRA.Mods.Common.Widgets
 
 		void PerformDeployOrderOnSelection(bool queued)
 		{
+			if (TurnManager.LocalOrdersLocked(world))
+				return;
+
 			UpdateStateIfNecessary();
 
 			var orders = selectedDeploys

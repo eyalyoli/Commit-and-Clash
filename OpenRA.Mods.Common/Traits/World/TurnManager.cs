@@ -282,6 +282,18 @@ namespace OpenRA.Mods.Common.Traits
 			return Math.Max(0, Math.Min(queued.Count(i => i.Done), queued.Count - cancels));
 		}
 
+		/// <summary>
+		/// UI only: the local player's orders can't be planned now (Execution, or their turn is ended).
+		/// Input is then ignored without sounds or markers, so nothing suggests it will happen.
+		/// </summary>
+		public static bool LocalOrdersLocked(World world)
+		{
+			var turns = world.WorldActor.TraitOrDefault<TurnManager>();
+			var p = world.LocalPlayer;
+			return turns != null && turns.Enabled && turns.TurnNumber > 0 && p != null && turns.MustSubmit(p)
+				&& (turns.Phase == TurnPhase.Execution || turns.HasSubmitted(p));
+		}
+
 		/// <summary>How many placements of this actor type the player planned this turn.</summary>
 		public int PlannedPlacements(Player p, string item) => heldOrders.Count(h => IsPlacementOf(h.Order, p, item));
 
