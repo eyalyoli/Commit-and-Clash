@@ -40,7 +40,7 @@ namespace OpenRA.Mods.Common.Traits
 		public override object Create(ActorInitializer init) { return new ModularBot(this, init); }
 	}
 
-	public sealed class ModularBot : ITick, IBot, INotifyDamage
+	public sealed class ModularBot : ITick, IBot, INotifyDamage, INotifyTurnPlanning
 	{
 		public bool IsEnabled;
 
@@ -49,6 +49,10 @@ namespace OpenRA.Mods.Common.Traits
 		readonly Queue<Order> orders = [];
 
 		Player player;
+
+		// Turn mode: orders wait here during Execution and are sent as the bot's turn when Planning starts
+		bool turnMode;
+		TurnManager turnManager;
 
 		IBotTick[] tickModules;
 		IBotRespondToAttack[] attackResponseModules;
@@ -72,6 +76,8 @@ namespace OpenRA.Mods.Common.Traits
 
 			IsEnabled = true;
 			player = p;
+			turnManager = p.World.WorldActor.TraitOrDefault<TurnManager>();
+			turnMode = turnManager?.Enabled ?? false;
 			tickModules = p.PlayerActor.TraitsImplementing<IBotTick>().ToArray();
 			attackResponseModules = p.PlayerActor.TraitsImplementing<IBotRespondToAttack>().ToArray();
 			foreach (var ibe in p.PlayerActor.TraitsImplementing<IBotEnabled>())
@@ -98,9 +104,47 @@ namespace OpenRA.Mods.Common.Traits
 				});
 			}
 
+			// During Setup the bot plays in real time like everyone else
+			if (turnMode && !turnManager.InSetup)
+				return;
+
 			var ordersToIssueThisTick = Math.Min((orders.Count + info.MinOrderQuotientPerTick - 1) / info.MinOrderQuotientPerTick, orders.Count);
 			for (var i = 0; i < ordersToIssueThisTick; i++)
 				world.IssueOrder(orders.Dequeue());
+		}
+
+		void INotifyTurnPlanning.PlanningStarted(Actor self, int turnNumber)
+		{
+			if (!IsEnabled || !turnMode)
+				return;
+
+			// Modules repeat an order until they see it take effect, which in turn mode is up to a turn later:
+			// send each distinct order once
+			var seen = new HashSet<string>();
+			var queued = orders.Count;
+			while (orders.Count > 0)
+			{
+				var o = orders.Dequeue();
+				if (seen.Add(OrderKey(o)))
+					world.IssueOrder(o);
+			}
+
+			world.IssueOrder(new Order(TurnManager.EndTurnOrder, player.PlayerActor, false));
+			Log.Write("debug", $"[turns] turn {turnNumber}: bot {player.ResolvedPlayerName} sent {seen.Count} orders ({queued - seen.Count} repeats dropped) and ended turn");
+		}
+
+		static string OrderKey(Order o)
+		{
+			var t = o.Target;
+			var target = t.Type switch
+			{
+				TargetType.Actor => "a" + t.Actor.ActorID,
+				TargetType.FrozenActor => "f" + t.FrozenActor.ID,
+				TargetType.Terrain => "t" + t.CenterPosition,
+				_ => "",
+			};
+
+			return $"{o.Subject?.ActorID}|{o.OrderString}|{o.TargetString}|{o.ExtraData}|{o.ExtraLocation}|{o.Queued}|{target}";
 		}
 
 		void INotifyDamage.Damaged(Actor self, AttackInfo e)

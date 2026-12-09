@@ -225,6 +225,10 @@ namespace OpenRA.Network
 						if (orderManager.World.IsGameOver && !pause)
 							break;
 
+						// A synced trait (turn manager) owns the pause state
+						if (orderManager.World.ManualPauseDisabled)
+							break;
+
 						if (orderManager.World.Paused != pause && world != null && world.LobbyInfo.NonBotClients.Count() > 1)
 							TextNotificationsManager.AddSystemLine(pause ? GamePaused : GameUnpaused, "player", client.Name);
 

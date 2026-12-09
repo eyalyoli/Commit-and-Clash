@@ -57,3 +57,31 @@ button-production-types-naval-tooltip = Naval
 
 ## ingame-debug.yaml
 button-debug-panel-power-outage = Power Outage
+
+## Turn status panel (simultaneous turns)
+label-turn-planning = PLANNING - Turn { $turn }
+label-turn-executing = EXECUTING - Turn { $turn }
+label-turn-setup = SETUP - real-time play
+label-turn-setup-time-left = Turns start in { $time }
+label-turn-countdown-setup = SETUP TIME - build your base
+label-turn-countdown-ending = TURNS START IN
+notification-setup-started = { $minutes ->
+    [one] Setup: 1 minute of real-time play, then simultaneous turns begin.
+   *[other] Setup: { $minutes } minutes of real-time play, then simultaneous turns begin.
+}
+notification-setup-ending = Setup ends in { $seconds } seconds.
+notification-setup-over = Setup is over. Turn 1: plan your orders.
+label-turn-time-left = { $time } left
+label-turn-no-time-limit = No time limit
+label-turn-planned-orders = { $count ->
+    [one] 1 order planned
+   *[other] { $count } orders planned
+}
+label-turn-planned-builds = Queued: { $items }
+label-turn-player-ready = Ready
+label-turn-player-planning = Planning...
+label-turn-player-out = Out
+button-end-turn = End Turn
+button-end-turn-waiting = Waiting...
+
+label-turn-planned-icon = PLANNED

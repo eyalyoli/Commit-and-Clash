@@ -84,6 +84,11 @@ namespace OpenRA.Mods.Common.Widgets
 		[FluentReference]
 		public string HoldText = "";
 
+		[FluentReference]
+		public string PlannedText = "";
+
+		public readonly Color PlannedTextColor = Color.Cyan;
+
 		public readonly string InfiniteSymbol = "\u221E";
 
 		public int DisplayedIconCount { get; private set; }
@@ -185,6 +190,8 @@ namespace OpenRA.Mods.Common.Widgets
 			holdOffset = iconOffset - overlayFont.Measure(HoldText).ToVector2() / 2;
 			ReadyText = FluentProvider.GetMessage(ReadyText);
 			readyOffset = iconOffset - overlayFont.Measure(ReadyText).ToVector2() / 2;
+			if (!string.IsNullOrEmpty(PlannedText))
+				PlannedText = FluentProvider.GetMessage(PlannedText);
 
 			if (ChromeMetrics.TryGet("InfiniteOffset", out infiniteOffset))
 				infiniteOffset += QueuedOffset;
@@ -302,7 +309,8 @@ namespace OpenRA.Mods.Common.Widgets
 
 			var actor = World.Map.Rules.Actors[item.Item];
 
-			if (item.Done && actor.HasTraitInfo<BuildingInfo>())
+			// Turn mode: each ready item can be placed once per planning phase
+			if (item.Done && actor.HasTraitInfo<BuildingInfo>() && PlannedPlacements(item.Item) < ReadyCount(item.Item))
 			{
 				World.OrderGenerator = new PlaceBuildingOrderGenerator(CurrentQueue, item.Item, worldRenderer);
 				return true;
@@ -316,8 +324,30 @@ namespace OpenRA.Mods.Common.Widgets
 			PickUpCompletedBuildingIcon(CurrentQueue.CurrentItem());
 		}
 
+		/// <summary>Placements of this actor type the local player planned this turn (0 outside turn-mode planning).</summary>
+		int PlannedPlacements(string name)
+		{
+			var turnManager = World.WorldActor.TraitOrDefault<TurnManager>();
+			return turnManager != null && turnManager.Enabled && turnManager.Phase == TurnPhase.Planning && World.LocalPlayer != null
+				? turnManager.PlannedPlacements(World.LocalPlayer, name)
+				: 0;
+		}
+
+		/// <summary>Ready items of this type; in turn-mode planning, those left after the planned cancels.</summary>
+		int ReadyCount(string name)
+		{
+			var turnManager = World.WorldActor.TraitOrDefault<TurnManager>();
+			return turnManager != null && turnManager.Enabled && turnManager.Phase == TurnPhase.Planning
+				? turnManager.ReadyAfterPlannedCancels(CurrentQueue.Actor, name)
+				: CurrentQueue.AllQueued().Count(i => i.Done && i.Item == name);
+		}
+
 		bool HandleLeftClick(ProductionItem item, ProductionIcon icon, int handleCount, Modifiers modifiers)
 		{
+			// Turn mode: a ready item that is already placed for this turn can't be picked up again
+			if (item != null && item.Done && PlannedPlacements(icon.Name) >= ReadyCount(icon.Name))
+				return false;
+
 			if (PickUpCompletedBuildingIcon(item))
 			{
 				Game.Sound.PlayNotification(World.Map.Rules, World.LocalPlayer, "Sounds", ClickSound, null);
@@ -389,6 +419,13 @@ namespace OpenRA.Mods.Common.Widgets
 
 			Game.Sound.PlayNotification(World.Map.Rules, World.LocalPlayer, "Sounds", ClickSound, null);
 
+			// Turn mode: right-click undoes a planned placement instead of cancelling the ready item
+			if (item.Done && PlannedPlacements(icon.Name) > 0)
+			{
+				World.IssueOrder(new Order(TurnManager.UnplanPlacementOrder, CurrentQueue.Actor.Owner.PlayerActor, false) { TargetString = icon.Name });
+				return true;
+			}
+
 			if (CurrentQueue.Info.DisallowPaused || item.Paused || item.Done || item.TotalCost == item.RemainingCost || !item.Started)
 			{
 				// Instantly cancel items that haven't started, have finished, or if the queue doesn't support pausing
@@ -427,6 +464,10 @@ namespace OpenRA.Mods.Common.Widgets
 
 		bool HandleEvent(ProductionIcon icon, MouseButton btn, Modifiers modifiers)
 		{
+			// Turn mode: no orders now, so no click sound or notification either
+			if (TurnManager.LocalOrdersLocked(World))
+				return true;
+
 			var startCount = modifiers.HasModifier(Modifiers.Shift) ? 5 : 1;
 
 			// PERF: avoid an unnecessary enumeration by casting back to its known type
@@ -580,9 +621,28 @@ namespace OpenRA.Mods.Common.Widgets
 
 			Game.Renderer.DisableAntialiasingFilter();
 
+			// Turn mode: builds ordered this planning phase are held until everyone ends the turn.
+			var turnManager = World.WorldActor.TraitOrDefault<TurnManager>();
+			var planned = turnManager != null && turnManager.Enabled && turnManager.Phase == TurnPhase.Planning && World.LocalPlayer != null
+				? turnManager.PlannedProductionCounts(World.LocalPlayer)
+				: null;
+
 			// Overlays
 			foreach (var icon in icons.Values)
 			{
+				// Turn mode: one PLANNED label for planned builds and planned placements of ready items
+				var readyCount = icon.Queued.Any(i => i.Done) ? ReadyCount(icon.Name) : 0;
+				var placed = readyCount > 0 ? PlannedPlacements(icon.Name) : 0;
+				var allPlaced = placed > 0 && placed >= readyCount;
+				var plannedCount = (planned != null ? planned.GetValueOrDefault(icon.Name) : 0) + placed;
+				if (plannedCount > 0 && !string.IsNullOrEmpty(PlannedText))
+				{
+					var text = plannedCount > 1 ? $"{PlannedText} {plannedCount}" : PlannedText;
+					var size = overlayFont.Measure(text);
+					var pos = iconOffset - size.ToVector2() / 2;
+					overlayFont.DrawTextWithContrast(text, icon.Pos + pos, PlannedTextColor, Color.Black, 1);
+				}
+
 				var total = icon.Queued.Count;
 				if (total > 0)
 				{
@@ -590,7 +650,8 @@ namespace OpenRA.Mods.Common.Widgets
 					var waiting = !CurrentQueue.IsProducing(first) && !first.Done;
 					if (first.Done)
 					{
-						if (CurrentQueue is not BulkProductionQueue)
+						// Turn mode: once every ready item is placed for this turn, PLANNED (above) replaces READY
+						if (!allPlaced && CurrentQueue is not BulkProductionQueue)
 						{
 							if (ReadyTextStyle == ReadyTextStyleOptions.Solid || orderManager.LocalFrameNumber * worldRenderer.World.Timestep / 360 % 2 == 0)
 								overlayFont.DrawTextWithContrast(ReadyText, icon.Pos + readyOffset, TextColor, Color.Black, 1);

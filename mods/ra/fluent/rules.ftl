@@ -1115,3 +1115,32 @@ label-ra-map-generator-choice-civilian-density-very-high =
    .label = Very High
 label-ra-map-generator-choice-civilian-density-max =
    .label = Maximum
+
+## TurnManager
+checkbox-turn-based =
+    .label = Turn-Based
+    .description = Simultaneous turns: everyone plans while the game is paused, then all orders play out together
+
+description-end-turn = end your turn (simultaneous turns mode).
+
+dropdown-turn-length =
+    .label = Turn Length
+    .description = How long each turn's orders play out (simultaneous turns mode)
+
+dropdown-planning-time =
+    .label = Planning Time
+    .description = How long players have to plan each turn. When it runs out, everyone's turn ends with the orders planned so far (simultaneous turns mode)
+
+options-planning-time =
+    .no-limit = No limit
+
+dropdown-setup-time =
+    .label = Setup Time
+    .description = Real-time play at the start of the game, before simultaneous turns begin
+
+options-setup-time =
+    .none = None
+    .minutes = { $minutes ->
+        [one] 1 minute
+       *[other] { $minutes } minutes
+    }

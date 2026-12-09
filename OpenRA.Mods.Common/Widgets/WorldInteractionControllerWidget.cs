@@ -184,7 +184,7 @@ namespace OpenRA.Mods.Common.Widgets
 
 		void ApplyOrders(World world, MouseInput mi)
 		{
-			if (world.OrderGenerator == null)
+			if (world.OrderGenerator == null || TurnManager.LocalOrdersLocked(world))
 				return;
 
 			var cell = worldRenderer.Viewport.ViewToWorld(mi.Location);

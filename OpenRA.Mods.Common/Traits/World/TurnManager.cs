@@ -1,0 +1,605 @@
+#region Copyright & License Information
+/*
+ * Copyright (c) The OpenRA Developers and Contributors
+ * This file is part of OpenRA, which is free software. It is made
+ * available to you under the terms of the GNU General Public License
+ * as published by the Free Software Foundation, either version 3 of
+ * the License, or (at your option) any later version. For more
+ * information, see COPYING.
+ */
+#endregion
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using OpenRA.Graphics;
+using OpenRA.Mods.Common.Commands;
+using OpenRA.Network;
+using OpenRA.Primitives;
+using OpenRA.Traits;
+using OpenRA.Widgets;
+
+namespace OpenRA.Mods.Common.Traits
+{
+	public enum TurnPhase { Planning, Execution, Setup }
+
+	/// <summary>Player traits told when a Planning phase starts (synced). Bots use it to send their turn.</summary>
+	[RequireExplicitImplementation]
+	public interface INotifyTurnPlanning
+	{
+		void PlanningStarted(Actor self, int turnNumber);
+	}
+
+	[TraitLocation(SystemActors.World)]
+	[IncludeStaticFluentReferences(typeof(TurnManager))]
+	[Desc("Simultaneous turns (WeGo): a paused Planning phase alternates with a fixed-length Execution phase.",
+		"Orders given during Planning are held and applied together when Execution starts.")]
+	public class TurnManagerInfo : TraitInfo, ILobbyOptions
+	{
+		[FluentReference]
+		[Desc("Descriptive label for the turn-based checkbox in the lobby.")]
+		public readonly string CheckboxLabel = "checkbox-turn-based.label";
+
+		[FluentReference]
+		[Desc("Tooltip description for the turn-based checkbox in the lobby.")]
+		public readonly string CheckboxDescription = "checkbox-turn-based.description";
+
+		[Desc("Default value of the turn-based checkbox in the lobby.")]
+		public readonly bool CheckboxEnabled = false;
+
+		[Desc("Prevent the turn-based option from being changed in the lobby.")]
+		public readonly bool CheckboxLocked = false;
+
+		[Desc("Whether to display the turn-based checkbox in the lobby.")]
+		public readonly bool CheckboxVisible = true;
+
+		[Desc("Display order for the turn-based checkbox in the lobby.")]
+		public readonly int CheckboxDisplayOrder = 0;
+
+		[FluentReference]
+		[Desc("Descriptive label for the turn length dropdown in the lobby.")]
+		public readonly string TurnLengthDropdownLabel = "dropdown-turn-length.label";
+
+		[FluentReference]
+		[Desc("Tooltip description for the turn length dropdown in the lobby.")]
+		public readonly string TurnLengthDropdownDescription = "dropdown-turn-length.description";
+
+		[Desc("Selectable lengths of the Execution phase, in seconds of game time.")]
+		public readonly int[] TurnLengths = [5, 10, 15, 20, 30];
+
+		[Desc("Default Execution phase length, in seconds. Must be one of " + nameof(TurnLengths) + ".")]
+		public readonly int TurnLength = 10;
+
+		[Desc("Prevent the turn length from being changed in the lobby.")]
+		public readonly bool TurnLengthDropdownLocked = false;
+
+		[Desc("Whether to display the turn length dropdown in the lobby.")]
+		public readonly bool TurnLengthDropdownVisible = true;
+
+		[Desc("Display order for the turn length dropdown in the lobby.")]
+		public readonly int TurnLengthDropdownDisplayOrder = 0;
+
+		[FluentReference]
+		[Desc("Descriptive label for the planning time limit dropdown in the lobby.")]
+		public readonly string PlanningTimeDropdownLabel = "dropdown-planning-time.label";
+
+		[FluentReference]
+		[Desc("Tooltip description for the planning time limit dropdown in the lobby.")]
+		public readonly string PlanningTimeDropdownDescription = "dropdown-planning-time.description";
+
+		[Desc("Selectable planning time limits, in seconds. 0 = no limit.")]
+		public readonly int[] PlanningTimeLimits = [0, 30, 60, 90, 120];
+
+		[Desc("Default planning time limit, in seconds. Must be one of " + nameof(PlanningTimeLimits) + ".")]
+		public readonly int PlanningTimeLimit = 0;
+
+		[Desc("Prevent the planning time limit from being changed in the lobby.")]
+		public readonly bool PlanningTimeDropdownLocked = false;
+
+		[Desc("Whether to display the planning time limit dropdown in the lobby.")]
+		public readonly bool PlanningTimeDropdownVisible = true;
+
+		[Desc("Display order for the planning time limit dropdown in the lobby.")]
+		public readonly int PlanningTimeDropdownDisplayOrder = 0;
+
+		[FluentReference]
+		const string NoPlanningLimit = "options-planning-time.no-limit";
+
+		[FluentReference]
+		[Desc("Descriptive label for the setup time dropdown in the lobby.")]
+		public readonly string SetupTimeDropdownLabel = "dropdown-setup-time.label";
+
+		[FluentReference]
+		[Desc("Tooltip description for the setup time dropdown in the lobby.")]
+		public readonly string SetupTimeDropdownDescription = "dropdown-setup-time.description";
+
+		[Desc("Selectable setup times (real-time play before turns begin), in minutes. 0 = none.")]
+		public readonly int[] SetupTimes = [0, 1, 2, 3, 5];
+
+		[Desc("Default setup time, in minutes. Must be one of " + nameof(SetupTimes) + ".")]
+		public readonly int SetupTime = 0;
+
+		[Desc("Prevent the setup time from being changed in the lobby.")]
+		public readonly bool SetupTimeDropdownLocked = false;
+
+		[Desc("Whether to display the setup time dropdown in the lobby.")]
+		public readonly bool SetupTimeDropdownVisible = true;
+
+		[Desc("Display order for the setup time dropdown in the lobby.")]
+		public readonly int SetupTimeDropdownDisplayOrder = 0;
+
+		[FluentReference]
+		const string NoSetupTime = "options-setup-time.none";
+
+		[FluentReference("minutes")]
+		const string SetupTimeOption = "options-setup-time.minutes";
+
+		[Desc("Orders that bypass the turn gate and resolve immediately.")]
+		public readonly HashSet<string> UngatedOrders = ["EndTurn", "Surrender", "CreateGroup"];
+
+		IEnumerable<LobbyOption> ILobbyOptions.LobbyOptions(MapPreview map)
+		{
+			yield return new LobbyBooleanOption(map, "turnbased", CheckboxLabel, CheckboxDescription,
+				CheckboxVisible, CheckboxDisplayOrder, CheckboxEnabled, CheckboxLocked);
+
+			var lengths = TurnLengths.ToDictionary(l => l.ToStringInvariant(), l => $"{l}s");
+			yield return new LobbyOption(map, "turnlength", TurnLengthDropdownLabel, TurnLengthDropdownDescription,
+				TurnLengthDropdownVisible, TurnLengthDropdownDisplayOrder, lengths, TurnLength.ToStringInvariant(), TurnLengthDropdownLocked);
+
+			var limits = PlanningTimeLimits.ToDictionary(l => l.ToStringInvariant(), l => l == 0 ? FluentProvider.GetMessage(NoPlanningLimit) : $"{l}s");
+			yield return new LobbyOption(map, "planningtime", PlanningTimeDropdownLabel, PlanningTimeDropdownDescription,
+				PlanningTimeDropdownVisible, PlanningTimeDropdownDisplayOrder, limits, PlanningTimeLimit.ToStringInvariant(), PlanningTimeDropdownLocked);
+
+			var setups = SetupTimes.ToDictionary(m => m.ToStringInvariant(),
+				m => m == 0 ? FluentProvider.GetMessage(NoSetupTime) : FluentProvider.GetMessage(SetupTimeOption, "minutes", m));
+			yield return new LobbyOption(map, "setuptime", SetupTimeDropdownLabel, SetupTimeDropdownDescription,
+				SetupTimeDropdownVisible, SetupTimeDropdownDisplayOrder, setups, SetupTime.ToStringInvariant(), SetupTimeDropdownLocked);
+		}
+
+		public override object Create(ActorInitializer init) { return new TurnManager(init.World, this); }
+	}
+
+	public class TurnManager : ITick, ITickWhilePaused, IWorldLoaded, IValidateOrder, INotifyPlayerDisconnected, IChatCommand, IRenderAnnotations, ISync
+	{
+		public const string EndTurnOrder = "EndTurn";
+
+		/// <summary>Planning only: drops the player's last planned placement of TargetString. Never reaches a trait.</summary>
+		public const string UnplanPlacementOrder = "UnplanPlacement";
+
+		[FluentReference]
+		const string EndTurnDescription = "description-end-turn";
+
+		[FluentReference("minutes")]
+		const string SetupStartedNotice = "notification-setup-started";
+
+		[FluentReference("seconds")]
+		const string SetupEndingNotice = "notification-setup-ending";
+
+		[FluentReference]
+		const string SetupOverNotice = "notification-setup-over";
+
+		readonly TurnManagerInfo info;
+		readonly List<(int ClientId, Order Order)> heldOrders = [];
+		readonly HashSet<Player> submitted = [];
+		readonly HashSet<Player> disconnected = [];
+		World world;
+		OrderManager orderManager;
+		int turnLengthTicks;
+		int planningLimitTicks;
+		int setupTicks;
+		int blockedThisTurn;
+
+		public bool Enabled { get; private set; }
+
+		public TurnPhase Phase { get; private set; }
+
+		[VerifySync]
+		public int TurnNumber { get; private set; }
+
+		[VerifySync]
+		int ticksLeftInPhase;
+
+		[VerifySync]
+		bool IsPlanning => Phase == TurnPhase.Planning;
+
+		[VerifySync]
+		bool IsSetup => Phase == TurnPhase.Setup;
+
+		[VerifySync]
+		int HeldOrderCount => heldOrders.Count;
+
+		[VerifySync]
+		int SubmittedCount => submitted.Count;
+
+		public TurnManager(World world, TurnManagerInfo info)
+		{
+			this.info = info;
+			this.world = world;
+
+			// Decided at construction so UI loaded during WorldLoaded can rely on it
+			Enabled = world.LobbyInfo.GlobalSettings.OptionOrDefault("turnbased", info.CheckboxEnabled);
+		}
+
+		/// <summary>Real-time setup before turn 1 (orders apply at once).</summary>
+		public bool InSetup => Phase == TurnPhase.Setup;
+
+		/// <summary>True when the host set a planning time limit.</summary>
+		public bool HasPlanningLimit => planningLimitTicks > 0;
+
+		/// <summary>Length of the Setup phase in ticks (0 = no setup).</summary>
+		public int SetupLength => setupTicks;
+
+		/// <summary>Ticks left in the current phase, for UI (Planning: only when there is a limit).</summary>
+		public int TicksLeftInPhase => Math.Max(0, ticksLeftInPhase);
+
+		/// <summary>
+		/// After the planning time runs out, late players' orders still in transit (issued a few net frames
+		/// earlier, before their clock showed 0) are held for this long before the turn is auto-ended.
+		/// </summary>
+		const int PlanningGraceMilliseconds = 1000;
+
+		/// <summary>Players that must still press End Turn before Execution can start.</summary>
+		public IEnumerable<Player> PlayersToWaitFor => world.Players.Where(p => MustSubmit(p) && !submitted.Contains(p));
+
+		public bool HasSubmitted(Player p) => submitted.Contains(p);
+
+		public bool IsDisconnected(Player p) => disconnected.Contains(p);
+
+		public int PlannedOrderCount(Player p) => heldOrders.Count(h => h.Order.Subject.Owner == p);
+
+		/// <summary>Actor types the player ordered built this turn (production orders), in order.</summary>
+		public IEnumerable<string> PlannedProduction(Player p) => heldOrders
+			.Where(h => h.Order.Subject.Owner == p && h.Order.OrderString == "StartProduction")
+			.Select(h => h.Order.TargetString);
+
+		/// <summary>Items per actor type in the player's held StartProduction orders (ExtraData is the count).</summary>
+		public Dictionary<string, int> PlannedProductionCounts(Player p)
+		{
+			var counts = new Dictionary<string, int>();
+			foreach (var (_, order) in heldOrders)
+				if (order.OrderString == "StartProduction" && order.Subject.Owner == p && order.TargetString != null)
+					counts[order.TargetString] = counts.GetValueOrDefault(order.TargetString) + (int)Math.Max(1, order.ExtraData);
+
+			return counts;
+		}
+
+		static readonly HashSet<string> PlacementOrders = ["PlaceBuilding", "LineBuild", "PlacePlug"];
+
+		static bool IsPlacementOf(Order order, Player p, string item) =>
+			PlacementOrders.Contains(order.OrderString) && order.Subject.Owner == p && order.TargetString == item;
+
+		/// <summary>
+		/// Ready items of this type in the actor's production queues once this turn's planned cancels resolve.
+		/// A cancel removes the newest item of its type, so it only takes a ready one when no unfinished one is left.
+		/// </summary>
+		public int ReadyAfterPlannedCancels(Actor queueActor, string item)
+		{
+			var queued = queueActor.TraitsImplementing<ProductionQueue>().SelectMany(q => q.AllQueued()).Where(i => i.Item == item).ToList();
+			var cancels = heldOrders
+				.Where(h => h.Order.OrderString == "CancelProduction" && h.Order.Subject == queueActor && h.Order.TargetString == item)
+				.Sum(h => (int)Math.Max(1, h.Order.ExtraData));
+
+			return Math.Max(0, Math.Min(queued.Count(i => i.Done), queued.Count - cancels));
+		}
+
+		/// <summary>
+		/// UI only: the local player's orders can't be planned now (Execution, or their turn is ended).
+		/// Input is then ignored without sounds or markers, so nothing suggests it will happen.
+		/// </summary>
+		public static bool LocalOrdersLocked(World world)
+		{
+			var turns = world.WorldActor.TraitOrDefault<TurnManager>();
+			var p = world.LocalPlayer;
+			return turns != null && turns.Enabled && turns.TurnNumber > 0 && p != null && turns.MustSubmit(p)
+				&& (turns.Phase == TurnPhase.Execution || turns.HasSubmitted(p));
+		}
+
+		/// <summary>How many placements of this actor type the player planned this turn.</summary>
+		public int PlannedPlacements(Player p, string item) => heldOrders.Count(h => IsPlacementOf(h.Order, p, item));
+
+		/// <summary>Players (humans and bots) still in the game. Spectators, defeated and disconnected players never block a turn.</summary>
+		public bool MustSubmit(Player p) => p.Playable && !p.NonCombatant && !p.Spectating && !disconnected.Contains(p);
+
+		void IWorldLoaded.WorldLoaded(World w, WorldRenderer wr)
+		{
+			if (!Enabled)
+				return;
+
+			w.ManualPauseDisabled = true;
+
+			var turnLength = Exts.ParseInt32Invariant(w.LobbyInfo.GlobalSettings.OptionOrDefault("turnlength", info.TurnLength.ToStringInvariant()));
+			turnLengthTicks = turnLength * 1000 / w.Timestep;
+
+			var planningTime = Exts.ParseInt32Invariant(w.LobbyInfo.GlobalSettings.OptionOrDefault("planningtime", info.PlanningTimeLimit.ToStringInvariant()));
+			planningLimitTicks = planningTime * 1000 / w.Timestep;
+
+			var setupMinutes = Exts.ParseInt32Invariant(w.LobbyInfo.GlobalSettings.OptionOrDefault("setuptime", info.SetupTime.ToStringInvariant()));
+			setupTicks = setupMinutes * 60 * 1000 / w.Timestep;
+
+			var console = w.WorldActor.TraitOrDefault<ChatCommands>();
+			if (console != null)
+			{
+				console.RegisterCommand("endturn", this);
+				w.WorldActor.TraitOrDefault<HelpCommand>()?.RegisterHelp("endturn", EndTurnDescription);
+			}
+
+			// Planning starts after the first tick (see ITick): shroud, starting units, etc. initialize on it
+		}
+
+		/// <summary>Called when a player's EndTurn order resolves (synced).</summary>
+		public void Submit(Player p)
+		{
+			if (!Enabled || Phase != TurnPhase.Planning || !MustSubmit(p) || !submitted.Add(p))
+				return;
+
+			Log.Write("debug", $"[turns] turn {TurnNumber}: {p.ResolvedPlayerName} ended turn");
+		}
+
+		void StartPlanning()
+		{
+			if (blockedThisTurn > 0)
+				Log.Write("debug", $"[turns] turn {TurnNumber}: blocked {blockedThisTurn} orders during execution");
+
+			Phase = TurnPhase.Planning;
+			TurnNumber++;
+			submitted.Clear();
+			blockedThisTurn = 0;
+			ticksLeftInPhase = planningLimitTicks;
+			world.SetSimulationPause(true);
+			Log.Write("debug", $"[turns] turn {TurnNumber} planning (world tick {world.WorldTick})");
+
+			// At frame end, so every player trait has ticked this frame first
+			var turn = TurnNumber;
+			world.AddFrameEndTask(w =>
+			{
+				foreach (var p in w.Players)
+					foreach (var t in p.PlayerActor.TraitsImplementing<INotifyTurnPlanning>())
+						t.PlanningStarted(p.PlayerActor, turn);
+			});
+		}
+
+		void StartExecution()
+		{
+			Phase = TurnPhase.Execution;
+			ticksLeftInPhase = turnLengthTicks;
+			world.SetSimulationPause(false);
+
+			var released = 0;
+			foreach (var (clientId, order) in heldOrders)
+			{
+				// Same checks UnitOrders.ResolveOrder applies, skipping this gate
+				if (order.Subject == null || order.Subject.IsDead)
+					continue;
+
+				if (world.OrderValidators.All(v => v == this || v.OrderValidation(orderManager, world, clientId, order)))
+				{
+					order.Subject.ResolveOrder(order);
+					released++;
+				}
+			}
+
+			Log.Write("debug", $"[turns] turn {TurnNumber} execution (world tick {world.WorldTick}): " +
+				$"released {released}/{heldOrders.Count} held orders");
+			heldOrders.Clear();
+		}
+
+		/// <summary>
+		/// Refuse at planning time an order that can't work when released: a build the player can't start now,
+		/// or a placement beyond the items that are ready (each ready item can be placed once).
+		/// </summary>
+		bool CanPlan(Order order)
+		{
+			if (PlacementOrders.Contains(order.OrderString))
+			{
+				// ExtraData is the actor holding the production queue
+				var queueActor = world.GetActorById(order.ExtraData);
+				if (queueActor == null || order.TargetString == null)
+					return false;
+
+				return ReadyAfterPlannedCancels(queueActor, order.TargetString) > PlannedPlacements(order.Subject.Owner, order.TargetString);
+			}
+
+			if (order.OrderString != "StartProduction")
+				return true;
+
+			if (order.TargetString == null || !order.Subject.World.Map.Rules.Actors.TryGetValue(order.TargetString, out var unit))
+				return false;
+
+			var bi = unit.TraitInfoOrDefault<BuildableInfo>();
+			return bi != null && order.Subject.TraitsImplementing<ProductionQueue>()
+				.Any(q => q.Enabled && bi.Queue.Contains(q.Info.Type) && q.BuildableItems().Any(b => b.Name == order.TargetString));
+		}
+
+		bool IValidateOrder.OrderValidation(OrderManager orderManager, World world, int clientId, Order order)
+		{
+			// Turn 0 is real time: Setup, or the first tick before turn 1 planning starts
+			if (!Enabled || TurnNumber == 0 || info.UngatedOrders.Contains(order.OrderString))
+				return true;
+
+			this.orderManager = orderManager;
+			var owner = order.Subject.Owner;
+			if (Phase == TurnPhase.Planning)
+			{
+				// Holding returns false, which stops the remaining validators: run them first (e.g. the sender must control the subject)
+				if (!world.OrderValidators.All(v => v == this || v.OrderValidation(orderManager, world, clientId, order)))
+					return false;
+
+				// A player who already ended their turn is committed
+				if (order.OrderString == UnplanPlacementOrder)
+				{
+					var i = heldOrders.FindLastIndex(h => IsPlacementOf(h.Order, owner, order.TargetString));
+					if (!submitted.Contains(owner) && i >= 0)
+					{
+						heldOrders.RemoveAt(i);
+						Log.Write("debug", $"[turns] turn {TurnNumber}: {owner.ResolvedPlayerName} unplanned a {order.TargetString} placement");
+					}
+				}
+				else if (!submitted.Contains(owner) && CanPlan(order))
+				{
+					heldOrders.Add((clientId, order));
+					Log.Write("debug", $"[turns] turn {TurnNumber}: held {order.OrderString} for {order.Subject.Info.Name} " +
+						$"(owner {owner.ResolvedPlayerName}, target {order.Target.Type})");
+				}
+
+				return false;
+			}
+
+			// Execution: nobody's orders are accepted. Bots hold theirs locally until Planning (ModularBot).
+			blockedThisTurn++;
+
+			return false;
+		}
+
+		void ITick.Tick(Actor self)
+		{
+			// A finished game stays as EndGame left it: no more phase changes
+			if (!Enabled || world.IsGameOver)
+				return;
+
+			if (TurnNumber == 0)
+			{
+				// Setup: real-time play with no gate, then turn 1 planning
+				if (setupTicks > 0 && Phase != TurnPhase.Setup)
+				{
+					Phase = TurnPhase.Setup;
+					ticksLeftInPhase = setupTicks;
+					TextNotificationsManager.AddSystemLine(FluentProvider.GetMessage(SetupStartedNotice, "minutes", setupTicks * world.Timestep / 60000));
+					Log.Write("debug", $"[turns] setup: {setupTicks} ticks of real-time play (world tick {world.WorldTick})");
+					return;
+				}
+
+				if (Phase == TurnPhase.Setup && --ticksLeftInPhase > 0)
+				{
+					foreach (var s in new[] { 30, 10 })
+						if (ticksLeftInPhase == s * 1000 / world.Timestep)
+							TextNotificationsManager.AddSystemLine(FluentProvider.GetMessage(SetupEndingNotice, "seconds", s));
+
+					return;
+				}
+
+				if (Phase == TurnPhase.Setup)
+					TextNotificationsManager.AddSystemLine(FluentProvider.GetMessage(SetupOverNotice));
+
+				StartPlanning();
+				return;
+			}
+
+			if (Phase == TurnPhase.Execution && --ticksLeftInPhase <= 0)
+				StartPlanning();
+		}
+
+		void ITickWhilePaused.TickWhilePaused(Actor self)
+		{
+			if (!Enabled || Phase != TurnPhase.Planning || world.IsGameOver)
+				return;
+
+			// Counted on world ticks while paused, which every client runs in lockstep
+			if (planningLimitTicks > 0 && --ticksLeftInPhase <= -PlanningGraceMilliseconds / world.Timestep)
+			{
+				// Time's up: whoever hasn't ended their turn is submitted with the orders they planned so far
+				var late = PlayersToWaitFor.ToList();
+				foreach (var p in late)
+					submitted.Add(p);
+
+				if (late.Count > 0)
+					Log.Write("debug", $"[turns] turn {TurnNumber}: planning time up, auto-ended for " +
+						string.Join(", ", late.Select(p => p.ResolvedPlayerName)));
+			}
+
+			if (!PlayersToWaitFor.Any())
+				StartExecution();
+		}
+
+		void INotifyPlayerDisconnected.PlayerDisconnected(Actor self, Player p)
+		{
+			disconnected.Add(p);
+
+			// Bots run (and end their turns) only on the client that controls them: they leave with it
+			foreach (var bot in world.Players.Where(b => b.IsBot))
+				if (world.LobbyInfo.ClientWithIndex(bot.ClientIndex)?.BotControllerClientIndex == p.ClientIndex)
+					disconnected.Add(bot);
+		}
+
+		/// <summary>Planned-orders overlay: lines for the local player's held orders only. Render-only.</summary>
+		IEnumerable<IRenderable> IRenderAnnotations.RenderAnnotations(Actor self, WorldRenderer wr)
+		{
+			if (!Enabled || Phase != TurnPhase.Planning || world.LocalPlayer == null || !Ui.WidgetsVisible)
+				yield break;
+
+			var lastPoint = new Dictionary<Actor, WPos>();
+			foreach (var (_, order) in heldOrders)
+			{
+				var subject = order.Subject;
+				if (subject.Owner != world.LocalPlayer)
+					continue;
+
+				// Planned building placement: outline the footprint
+				if (PlacementOrders.Contains(order.OrderString))
+				{
+					var bi = world.Map.Rules.Actors[order.TargetString].TraitInfoOrDefault<BuildingInfo>();
+					if (bi == null)
+						continue;
+
+					foreach (var r in FootprintOutline(bi, world.Map.CellContaining(order.Target.CenterPosition)))
+						yield return r;
+
+					continue;
+				}
+
+				// Player-actor orders (production, support powers) have no map position
+				if (!subject.IsInWorld || subject.OccupiesSpace == null)
+					continue;
+
+				// Deploying into a building (e.g. MCV): outline where it will unfold
+				if (order.OrderString == "DeployTransform")
+				{
+					var transforms = subject.Info.TraitInfos<TransformsInfo>().FirstOrDefault(t => t.IntoActor != null);
+					var bi = transforms != null ? world.Map.Rules.Actors[transforms.IntoActor].TraitInfoOrDefault<BuildingInfo>() : null;
+					if (bi != null)
+					{
+						foreach (var r in FootprintOutline(bi, subject.Location + transforms.Offset))
+							yield return r;
+
+						continue;
+					}
+				}
+
+				// Orders without a target (stop, ...): a marker on the unit
+				if (order.Target.Type == TargetType.Invalid)
+				{
+					yield return new TargetLineRenderable([subject.CenterPosition, subject.CenterPosition], Color.Yellow, 1, 5);
+					continue;
+				}
+
+				// A non-queued order replaces earlier ones for the same unit, so restart its path from the unit
+				if (!order.Queued || !lastPoint.TryGetValue(subject, out var from))
+					from = subject.CenterPosition;
+
+				var to = order.Target.CenterPosition;
+				lastPoint[subject] = to;
+				var color = order.OrderString.Contains("Attack") ? Color.Red : Color.LimeGreen;
+				yield return new TargetLineRenderable([from, to], color, 1, 2);
+			}
+		}
+
+		IEnumerable<IRenderable> FootprintOutline(BuildingInfo bi, CPos topLeft)
+		{
+			foreach (var cell in bi.Tiles(topLeft))
+			{
+				var c = world.Map.CenterOfCell(cell);
+				yield return new TargetLineRenderable([
+					c + new WVec(-512, -512, 0), c + new WVec(512, -512, 0),
+					c + new WVec(512, 512, 0), c + new WVec(-512, 512, 0), c + new WVec(-512, -512, 0)
+				], Color.Cyan, 1, 1);
+			}
+		}
+
+		bool IRenderAnnotations.SpatiallyPartitionable => false;
+
+		void IChatCommand.InvokeCommand(string command, string arg)
+		{
+			if (command == "endturn" && world.LocalPlayer != null)
+				world.IssueOrder(new Order(EndTurnOrder, world.LocalPlayer.PlayerActor, false));
+		}
+	}
+}

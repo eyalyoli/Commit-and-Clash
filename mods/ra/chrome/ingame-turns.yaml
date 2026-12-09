@@ -1,0 +1,68 @@
+Background@TURN_STATUS_PANEL:
+	Logic: TurnStatusLogic
+	X: (WINDOW_WIDTH - WIDTH) / 2
+	Y: 10
+	Width: 380
+	Height: 120
+	Background: dialog
+	Children:
+		Label@PHASE:
+			Y: 10
+			Width: PARENT_WIDTH
+			Height: 22
+			Align: Center
+			Font: Bold
+		Label@TIME:
+			Y: 32
+			Width: PARENT_WIDTH
+			Height: 18
+			Align: Center
+			Font: Regular
+		Label@ORDERS:
+			Y: 50
+			Width: PARENT_WIDTH
+			Height: 18
+			Align: Center
+			Font: Regular
+		Label@BUILDS:
+			X: 15
+			Y: 68
+			Width: PARENT_WIDTH - 30
+			Height: 18
+			Align: Center
+			Font: Small
+		Container@PLAYERS:
+			X: 25
+			Y: 92
+			Width: PARENT_WIDTH - 50
+			Children:
+				Label@PLAYER_TEMPLATE:
+					Width: PARENT_WIDTH
+					Height: 20
+					Font: Regular
+		Button@END_TURN:
+			X: (PARENT_WIDTH - WIDTH) / 2
+			Width: 160
+			Height: 28
+			Font: Bold
+
+Container@TURN_COUNTDOWN:
+	Logic: TurnCountdownLogic
+	X: (WINDOW_WIDTH - WIDTH) / 2
+	Y: WINDOW_HEIGHT / 2 - 140
+	Width: 500
+	Height: 110
+	Children:
+		Label@TITLE:
+			Width: PARENT_WIDTH
+			Height: 30
+			Align: Center
+			Font: BigBold
+			Contrast: true
+		Label@COUNT:
+			Y: 40
+			Width: PARENT_WIDTH
+			Height: 60
+			Align: Center
+			Font: Title
+			Contrast: true

@@ -10,6 +10,7 @@ EditorPlayer:
 
 Player:
 	Inherits: ^BasePlayer
+	TurnParticipant:
 	TechTree:
 	ClassicProductionQueue@Building:
 		Type: Building

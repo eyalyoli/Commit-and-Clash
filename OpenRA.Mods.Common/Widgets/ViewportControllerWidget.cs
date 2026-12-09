@@ -26,6 +26,11 @@ namespace OpenRA.Mods.Common.Widgets
 
 	public class ViewportControllerWidget : Widget
 	{
+		/// <summary>Automated sessions (agent API, ExitAfterTicks) turn edge scroll off without touching the saved settings.</summary>
+		public static bool SuppressEdgeScroll;
+
+		static bool EdgeScrollEnabled => Game.Settings.Game.ViewportEdgeScroll && !SuppressEdgeScroll;
+
 		readonly ModData modData;
 		readonly IEnumerable<IResourceRenderer> resourceRenderers;
 
@@ -196,7 +201,7 @@ namespace OpenRA.Mods.Common.Widgets
 			else if (!isStandardScrolling)
 			{
 				edgeDirections = ScrollDirection.None;
-				if (Game.Settings.Game.ViewportEdgeScroll && Game.Renderer.WindowHasInputFocus)
+				if (EdgeScrollEnabled && Game.Renderer.WindowHasInputFocus)
 					edgeDirections = CheckForDirections();
 
 				if (Ui.KeyboardFocusWidget != null)
@@ -283,7 +288,7 @@ namespace OpenRA.Mods.Common.Widgets
 		public override string GetCursor(int2 pos)
 		{
 			if (!(IsJoystickScrolling || isStandardScrolling) &&
-				(!Game.Settings.Game.ViewportEdgeScroll || Ui.MouseOverWidget != this))
+				(!EdgeScrollEnabled || Ui.MouseOverWidget != this))
 				return null;
 
 			var blockedDirections = worldRenderer.Viewport.GetBlockedDirections();

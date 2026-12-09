@@ -88,6 +88,7 @@ namespace OpenRA.Network
 			if (IsOutOfSync)
 				return;
 
+			Log.Write("debug", $"[desync] out of sync at net frame {frame}");
 			syncReport.DumpSyncReport(frame);
 			World.OutOfSync();
 			IsOutOfSync = true;
