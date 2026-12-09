@@ -44,7 +44,18 @@ namespace OpenRA.Mods.Common
 
 			listener = new HttpListener();
 			listener.Prefixes.Add($"http://127.0.0.1:{port}/");
-			listener.Start();
+			try
+			{
+				listener.Start();
+			}
+			catch (HttpListenerException e)
+			{
+				// e.g. the port is taken by another game: play on without the API
+				Log.Write("debug", $"[agent] control API not started on port {port}: {e.Message}");
+				listener = null;
+				return;
+			}
+
 			new Thread(Listen) { IsBackground = true, Name = "AgentBridge" }.Start();
 			Log.Write("debug", $"[agent] control API listening on 127.0.0.1:{port}");
 		}
@@ -87,9 +98,12 @@ namespace OpenRA.Mods.Common
 			object result;
 			int status;
 
-			// Browsers send Origin on cross-site requests: only local tools (curl, ctl.sh) may drive the game
+			// Browsers send Origin on cross-site requests, and a plain GET (e.g. <img>) carries none:
+			// only local tools (curl, ctl.sh) may drive the game, and only reads may be GETs
 			if (request.Headers["Origin"] != null)
 				(result, status) = (new { error = "browser requests are not allowed" }, 403);
+			else if (request.HttpMethod != "POST" && path != "/state" && path != "/screenshot")
+				(result, status) = (new { error = "use POST" }, 405);
 			else
 			{
 				// Completed on the game thread; a late completion after the timeout is harmless

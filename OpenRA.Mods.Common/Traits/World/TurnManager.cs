@@ -370,9 +370,12 @@ namespace OpenRA.Mods.Common.Traits
 				if (queueActor == null || order.TargetString == null)
 					return false;
 
+				// A planned cancel of the item uses it up as well
 				var ready = queueActor.TraitsImplementing<ProductionQueue>()
 					.Sum(q => q.AllQueued().Count(i => i.Done && i.Item == order.TargetString));
-				return ready > PlannedPlacements(order.Subject.Owner, order.TargetString);
+				var cancels = heldOrders.Where(h => h.Order.OrderString == "CancelProduction" && h.Order.Subject.Owner == order.Subject.Owner
+					&& h.Order.TargetString == order.TargetString).Sum(h => (int)Math.Max(1, h.Order.ExtraData));
+				return ready - cancels > PlannedPlacements(order.Subject.Owner, order.TargetString);
 			}
 
 			if (order.OrderString != "StartProduction")
@@ -388,13 +391,18 @@ namespace OpenRA.Mods.Common.Traits
 
 		bool IValidateOrder.OrderValidation(OrderManager orderManager, World world, int clientId, Order order)
 		{
-			if (!Enabled || Phase == TurnPhase.Setup || info.UngatedOrders.Contains(order.OrderString))
+			// Turn 0 is real time: Setup, or the first tick before turn 1 planning starts
+			if (!Enabled || TurnNumber == 0 || info.UngatedOrders.Contains(order.OrderString))
 				return true;
 
 			this.orderManager = orderManager;
 			var owner = order.Subject.Owner;
 			if (Phase == TurnPhase.Planning)
 			{
+				// Holding returns false, which stops the remaining validators: run them first (e.g. the sender must control the subject)
+				if (!world.OrderValidators.All(v => v == this || v.OrderValidation(orderManager, world, clientId, order)))
+					return false;
+
 				// A player who already ended their turn is committed
 				if (order.OrderString == UnplanPlacementOrder)
 				{
