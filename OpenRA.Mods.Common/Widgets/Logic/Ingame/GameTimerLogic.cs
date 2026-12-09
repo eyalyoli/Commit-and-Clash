@@ -39,7 +39,8 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 			var tlm = world.WorldActor.TraitOrDefault<TimeLimitManager>();
 			var startTick = Ui.LastTickTime.Value;
 
-			bool ShouldShowStatus() => (world.Paused || world.ReplayTimestep != world.Timestep)
+			// Turn mode pauses the world every Planning phase: the turn panel shows that, not a blinking "Paused"
+			bool ShouldShowStatus() => ((world.Paused && !world.ManualPauseDisabled) || world.ReplayTimestep != world.Timestep)
 				&& (Ui.LastTickTime.Value - startTick) / 1000 % 2 == 0;
 
 			bool Paused() => world.Paused || world.ReplayTimestep == 0;

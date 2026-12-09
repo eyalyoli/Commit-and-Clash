@@ -200,6 +200,9 @@ namespace OpenRA.Mods.Common.Traits
 		int ticksLeftInPhase;
 
 		[VerifySync]
+		bool setupAnnounced;
+
+		[VerifySync]
 		bool IsPlanning => Phase == TurnPhase.Planning;
 
 		[VerifySync]
@@ -245,7 +248,26 @@ namespace OpenRA.Mods.Common.Traits
 
 		public bool IsDisconnected(Player p) => disconnected.Contains(p);
 
-		public int PlannedOrderCount(Player p) => heldOrders.Count(h => h.Order.Subject.Owner == p);
+		public int PlannedOrderCount(Player p) => EffectivePlannedOrders(p).Count();
+
+		/// <summary>
+		/// The player's held orders that will still matter when released: a unit's later non-queued order
+		/// replaces its earlier targeted orders (moves, attacks), so those are left out. Targetless and
+		/// player-level orders (deploy, stop, production) always count.
+		/// </summary>
+		public IEnumerable<Order> EffectivePlannedOrders(Player p)
+		{
+			var orders = heldOrders.Select(h => h.Order).Where(o => o.Subject.Owner == p).ToList();
+			var restartAt = new Dictionary<Actor, int>();
+			for (var i = 0; i < orders.Count; i++)
+				if (IsUnitTargetedOrder(orders[i]) && !orders[i].Queued)
+					restartAt[orders[i].Subject] = i;
+
+			return orders.Where((o, i) => !IsUnitTargetedOrder(o) || !restartAt.TryGetValue(o.Subject, out var r) || i >= r);
+		}
+
+		static bool IsUnitTargetedOrder(Order o) =>
+			o.Target.Type != TargetType.Invalid && !PlacementOrders.Contains(o.OrderString) && o.Subject.IsInWorld && o.Subject.OccupiesSpace != null;
 
 		/// <summary>Actor types the player ordered built this turn (production orders), in order.</summary>
 		public IEnumerable<string> PlannedProduction(Player p) => heldOrders
@@ -315,6 +337,13 @@ namespace OpenRA.Mods.Common.Traits
 
 			var setupMinutes = Exts.ParseInt32Invariant(w.LobbyInfo.GlobalSettings.OptionOrDefault("setuptime", info.SetupTime.ToStringInvariant()));
 			setupTicks = setupMinutes * 60 * 1000 / w.Timestep;
+
+			// Shown from the first frame (the first tick announces it); without Setup, turn 1 planning starts after that tick
+			if (setupTicks > 0)
+			{
+				Phase = TurnPhase.Setup;
+				ticksLeftInPhase = setupTicks;
+			}
 
 			var console = w.WorldActor.TraitOrDefault<ChatCommands>();
 			if (console != null)
@@ -459,10 +488,9 @@ namespace OpenRA.Mods.Common.Traits
 			if (TurnNumber == 0)
 			{
 				// Setup: real-time play with no gate, then turn 1 planning
-				if (setupTicks > 0 && Phase != TurnPhase.Setup)
+				if (setupTicks > 0 && !setupAnnounced)
 				{
-					Phase = TurnPhase.Setup;
-					ticksLeftInPhase = setupTicks;
+					setupAnnounced = true;
 					TextNotificationsManager.AddSystemLine(FluentProvider.GetMessage(SetupStartedNotice, "minutes", setupTicks * world.Timestep / 60000));
 					Log.Write("debug", $"[turns] setup: {setupTicks} ticks of real-time play (world tick {world.WorldTick})");
 					return;
@@ -527,11 +555,9 @@ namespace OpenRA.Mods.Common.Traits
 				yield break;
 
 			var lastPoint = new Dictionary<Actor, WPos>();
-			foreach (var (_, order) in heldOrders)
+			foreach (var order in EffectivePlannedOrders(world.LocalPlayer))
 			{
 				var subject = order.Subject;
-				if (subject.Owner != world.LocalPlayer)
-					continue;
 
 				// Planned building placement: outline the footprint
 				if (PlacementOrders.Contains(order.OrderString))
