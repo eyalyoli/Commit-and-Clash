@@ -14,6 +14,7 @@ using System.IO;
 using OpenRA.FileFormats;
 using OpenRA.FileSystem;
 using OpenRA.Mods.Common.FileSystem;
+using OpenRA.Mods.Common.Widgets;
 using OpenRA.Mods.Common.Widgets.Logic;
 using OpenRA.Widgets;
 
@@ -60,11 +61,12 @@ namespace OpenRA.Mods.Common.LoadScreens
 			if (Launch.AgentPort > 0)
 				AgentBridge.Start(Launch.AgentPort);
 
-			// Automated sessions: silent, and the real mouse must not scroll the view. In memory only (settings were saved above)
+			// Automated sessions: silent, and the real mouse must not scroll the view.
+			// Never through Game.Settings: they are saved again on every server connect
 			if (Launch.AgentPort > 0 || Launch.ExitAfterTicks > 0)
 			{
 				Game.Sound.MuteAudio();
-				Game.Settings.Game.ViewportEdgeScroll = false;
+				ViewportControllerWidget.SuppressEdgeScroll = true;
 			}
 
 			// Join a server directly

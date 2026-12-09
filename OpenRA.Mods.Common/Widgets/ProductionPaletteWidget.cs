@@ -413,7 +413,7 @@ namespace OpenRA.Mods.Common.Widgets
 			Game.Sound.PlayNotification(World.Map.Rules, World.LocalPlayer, "Sounds", ClickSound, null);
 
 			// Turn mode: right-click undoes a planned placement instead of cancelling the ready item
-			if (PlannedPlacements(icon.Name) > 0)
+			if (item.Done && PlannedPlacements(icon.Name) > 0)
 			{
 				World.IssueOrder(new Order(TurnManager.UnplanPlacementOrder, CurrentQueue.Actor.Owner.PlayerActor, false) { TargetString = icon.Name });
 				return true;
@@ -619,7 +619,12 @@ namespace OpenRA.Mods.Common.Widgets
 			// Overlays
 			foreach (var icon in icons.Values)
 			{
-				if (planned != null && !string.IsNullOrEmpty(PlannedText) && planned.TryGetValue(icon.Name, out var plannedCount))
+				// Turn mode: one PLANNED label for planned builds and planned placements of ready items
+				var readyCount = icon.Queued.Count(i => i.Done);
+				var placed = readyCount > 0 ? PlannedPlacements(icon.Name) : 0;
+				var allPlaced = placed > 0 && placed >= readyCount;
+				var plannedCount = (planned != null ? planned.GetValueOrDefault(icon.Name) : 0) + placed;
+				if (plannedCount > 0 && !string.IsNullOrEmpty(PlannedText))
 				{
 					var text = plannedCount > 1 ? $"{PlannedText} {plannedCount}" : PlannedText;
 					var size = overlayFont.Measure(text);
@@ -634,14 +639,8 @@ namespace OpenRA.Mods.Common.Widgets
 					var waiting = !CurrentQueue.IsProducing(first) && !first.Done;
 					if (first.Done)
 					{
-						// Turn mode: once every ready item is placed for this turn, show PLANNED instead of READY
-						var placed = PlannedPlacements(icon.Name);
-						if (placed > 0 && placed >= icon.Queued.Count(i => i.Done) && !string.IsNullOrEmpty(PlannedText))
-						{
-							var size = overlayFont.Measure(PlannedText);
-							overlayFont.DrawTextWithContrast(PlannedText, icon.Pos + iconOffset - size.ToVector2() / 2, PlannedTextColor, Color.Black, 1);
-						}
-						else if (CurrentQueue is not BulkProductionQueue)
+						// Turn mode: once every ready item is placed for this turn, PLANNED (above) replaces READY
+						if (!allPlaced && CurrentQueue is not BulkProductionQueue)
 						{
 							if (ReadyTextStyle == ReadyTextStyleOptions.Solid || orderManager.LocalFrameNumber * worldRenderer.World.Timestep / 360 % 2 == 0)
 								overlayFont.DrawTextWithContrast(ReadyText, icon.Pos + readyOffset, TextColor, Color.Black, 1);

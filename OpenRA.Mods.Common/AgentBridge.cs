@@ -17,6 +17,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
+using System.Threading.Tasks;
 using OpenRA.Graphics;
 using OpenRA.Mods.Common.Commands;
 using OpenRA.Mods.Common.Traits;
@@ -83,32 +84,30 @@ namespace OpenRA.Mods.Common
 			var path = request.Url.AbsolutePath.TrimEnd('/');
 			var query = request.QueryString;
 
-			object result = null;
-			var status = 200;
-			using var done = new ManualResetEventSlim();
+			object result;
+			int status;
 
-			Game.RunAfterTick(() =>
+			// Browsers send Origin on cross-site requests: only local tools (curl, ctl.sh) may drive the game
+			if (request.Headers["Origin"] != null)
+				(result, status) = (new { error = "browser requests are not allowed" }, 403);
+			else
 			{
-				try
+				// Completed on the game thread; a late completion after the timeout is harmless
+				var done = new TaskCompletionSource<(object Result, int Status)>(TaskCreationOptions.RunContinuationsAsynchronously);
+				Game.RunAfterTick(() =>
 				{
-					// Like UI input, agent commands are unsynced: they may only act on the world through orders
-					result = Sync.RunUnsynced(Game.CurrentWorld, () => Dispatch(path, body, query));
-				}
-				catch (Exception e)
-				{
-					status = 400;
-					result = new { error = e.Message };
-				}
-				finally
-				{
-					done.Set();
-				}
-			});
+					try
+					{
+						// Like UI input, agent commands are unsynced: they may only act on the world through orders
+						done.TrySetResult((Sync.RunUnsynced(Game.CurrentWorld, () => Dispatch(path, body, query)), 200));
+					}
+					catch (Exception e)
+					{
+						done.TrySetResult((new { error = e.Message }, 400));
+					}
+				});
 
-			if (!done.Wait(10000))
-			{
-				status = 504;
-				result = new { error = "game thread did not respond" };
+				(result, status) = done.Task.Wait(10000) ? done.Task.Result : (new { error = "game thread did not respond" }, 504);
 			}
 
 			// Screenshots are encoded on a worker thread: wait for the file to be complete

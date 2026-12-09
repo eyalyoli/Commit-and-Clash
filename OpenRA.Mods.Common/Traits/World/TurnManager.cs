@@ -230,7 +230,13 @@ namespace OpenRA.Mods.Common.Traits
 		public int SetupLength => setupTicks;
 
 		/// <summary>Ticks left in the current phase, for UI (Planning: only when there is a limit).</summary>
-		public int TicksLeftInPhase => ticksLeftInPhase;
+		public int TicksLeftInPhase => Math.Max(0, ticksLeftInPhase);
+
+		/// <summary>
+		/// After the planning time runs out, late players' orders still in transit (issued a few net frames
+		/// earlier, before their clock showed 0) are held for this long before the turn is auto-ended.
+		/// </summary>
+		const int PlanningGraceMilliseconds = 1000;
 
 		/// <summary>Players that must still press End Turn before Execution can start.</summary>
 		public IEnumerable<Player> PlayersToWaitFor => world.Players.Where(p => MustSubmit(p) && !submitted.Contains(p));
@@ -417,7 +423,8 @@ namespace OpenRA.Mods.Common.Traits
 
 		void ITick.Tick(Actor self)
 		{
-			if (!Enabled)
+			// A finished game stays as EndGame left it: no more phase changes
+			if (!Enabled || world.IsGameOver)
 				return;
 
 			if (TurnNumber == 0)
@@ -454,11 +461,11 @@ namespace OpenRA.Mods.Common.Traits
 
 		void ITickWhilePaused.TickWhilePaused(Actor self)
 		{
-			if (!Enabled || Phase != TurnPhase.Planning)
+			if (!Enabled || Phase != TurnPhase.Planning || world.IsGameOver)
 				return;
 
 			// Counted on world ticks while paused, which every client runs in lockstep
-			if (planningLimitTicks > 0 && --ticksLeftInPhase <= 0)
+			if (planningLimitTicks > 0 && --ticksLeftInPhase <= -PlanningGraceMilliseconds / world.Timestep)
 			{
 				// Time's up: whoever hasn't ended their turn is submitted with the orders they planned so far
 				var late = PlayersToWaitFor.ToList();
@@ -477,6 +484,11 @@ namespace OpenRA.Mods.Common.Traits
 		void INotifyPlayerDisconnected.PlayerDisconnected(Actor self, Player p)
 		{
 			disconnected.Add(p);
+
+			// Bots run (and end their turns) only on the client that controls them: they leave with it
+			foreach (var bot in world.Players.Where(b => b.IsBot))
+				if (world.LobbyInfo.ClientWithIndex(bot.ClientIndex)?.BotControllerClientIndex == p.ClientIndex)
+					disconnected.Add(bot);
 		}
 
 		/// <summary>Planned-orders overlay: lines for the local player's held orders only. Render-only.</summary>

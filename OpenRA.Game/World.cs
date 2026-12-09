@@ -76,7 +76,11 @@ namespace OpenRA
 		{
 			if (!IsGameOver)
 			{
-				SetPauseState(true);
+				// A synced trait (turn manager) owns the pause state: pause directly, as this runs in synced code
+				if (ManualPauseDisabled)
+					SetSimulationPause(true);
+				else
+					SetPauseState(true);
 				IsGameOver = true;
 
 				foreach (var t in WorldActor.TraitsImplementing<IGameOver>())
