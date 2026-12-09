@@ -1,3 +1,5 @@
+<p align="center"><img src="packaging/artwork/ra_512x512.png" alt="Commit &amp; Clash logo" width="256"></p>
+
 # Commit & Clash
 
 **Turn-based Red Alert for the agentic coding era.** Plan your moves while your AI agent works, then watch them clash.

@@ -1,5 +1,4 @@
 ## Commit & Clash (mainmenu.yaml)
-label-game-title = Commit & Clash
 label-game-credit = Turn-based play, built on OpenRA
 
 ## assetbrowser.yaml
