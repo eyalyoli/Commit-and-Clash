@@ -200,7 +200,7 @@ namespace OpenRA
 		public bool CheckVersion = true;
 
 		[Desc("Allow the collection of anonymous data such as Operating System, .NET runtime, OpenGL version and language settings.")]
-		public bool SendSystemInformation = false;
+		public bool SendSystemInformation = true;
 
 		[Desc("Version of sysinfo that the player last opted in or out of.")]
 		public int SystemInformationVersionPrompt = 0;

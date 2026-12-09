@@ -58,6 +58,10 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 		[ObjectCreator.UseCtor]
 		public SystemInfoPromptLogic(Widget widget, Action onComplete)
 		{
+			// Commit & Clash: the prompt starts unticked, so players opt in. Set here rather than as the settings
+			// default: settings.yaml is shared with stock OpenRA and only non-default values are saved.
+			Game.Settings.Debug.SendSystemInformation = false;
+
 			var sysInfoCheckbox = widget.Get<CheckboxWidget>("SYSINFO_CHECKBOX");
 			sysInfoCheckbox.IsChecked = () => Game.Settings.Debug.SendSystemInformation;
 			sysInfoCheckbox.OnClick = () => Game.Settings.Debug.SendSystemInformation ^= true;
