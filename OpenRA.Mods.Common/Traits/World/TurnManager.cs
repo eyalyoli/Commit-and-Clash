@@ -21,7 +21,7 @@ using OpenRA.Widgets;
 
 namespace OpenRA.Mods.Common.Traits
 {
-	public enum TurnPhase { Planning, Execution }
+	public enum TurnPhase { Planning, Execution, Setup }
 
 	/// <summary>Player traits told when a Planning phase starts (synced). Bots use it to send their turn.</summary>
 	[RequireExplicitImplementation]
@@ -105,6 +105,35 @@ namespace OpenRA.Mods.Common.Traits
 		[FluentReference]
 		const string NoPlanningLimit = "options-planning-time.no-limit";
 
+		[FluentReference]
+		[Desc("Descriptive label for the setup time dropdown in the lobby.")]
+		public readonly string SetupTimeDropdownLabel = "dropdown-setup-time.label";
+
+		[FluentReference]
+		[Desc("Tooltip description for the setup time dropdown in the lobby.")]
+		public readonly string SetupTimeDropdownDescription = "dropdown-setup-time.description";
+
+		[Desc("Selectable setup times (real-time play before turns begin), in minutes. 0 = none.")]
+		public readonly int[] SetupTimes = [0, 1, 2, 3, 5];
+
+		[Desc("Default setup time, in minutes. Must be one of " + nameof(SetupTimes) + ".")]
+		public readonly int SetupTime = 0;
+
+		[Desc("Prevent the setup time from being changed in the lobby.")]
+		public readonly bool SetupTimeDropdownLocked = false;
+
+		[Desc("Whether to display the setup time dropdown in the lobby.")]
+		public readonly bool SetupTimeDropdownVisible = true;
+
+		[Desc("Display order for the setup time dropdown in the lobby.")]
+		public readonly int SetupTimeDropdownDisplayOrder = 0;
+
+		[FluentReference]
+		const string NoSetupTime = "options-setup-time.none";
+
+		[FluentReference("minutes")]
+		const string SetupTimeOption = "options-setup-time.minutes";
+
 		[Desc("Orders that bypass the turn gate and resolve immediately.")]
 		public readonly HashSet<string> UngatedOrders = ["EndTurn", "Surrender", "CreateGroup"];
 
@@ -120,6 +149,11 @@ namespace OpenRA.Mods.Common.Traits
 			var limits = PlanningTimeLimits.ToDictionary(l => l.ToStringInvariant(), l => l == 0 ? FluentProvider.GetMessage(NoPlanningLimit) : $"{l}s");
 			yield return new LobbyOption(map, "planningtime", PlanningTimeDropdownLabel, PlanningTimeDropdownDescription,
 				PlanningTimeDropdownVisible, PlanningTimeDropdownDisplayOrder, limits, PlanningTimeLimit.ToStringInvariant(), PlanningTimeDropdownLocked);
+
+			var setups = SetupTimes.ToDictionary(m => m.ToStringInvariant(),
+				m => m == 0 ? FluentProvider.GetMessage(NoSetupTime) : FluentProvider.GetMessage(SetupTimeOption, "minutes", m));
+			yield return new LobbyOption(map, "setuptime", SetupTimeDropdownLabel, SetupTimeDropdownDescription,
+				SetupTimeDropdownVisible, SetupTimeDropdownDisplayOrder, setups, SetupTime.ToStringInvariant(), SetupTimeDropdownLocked);
 		}
 
 		public override object Create(ActorInitializer init) { return new TurnManager(init.World, this); }
@@ -132,6 +166,15 @@ namespace OpenRA.Mods.Common.Traits
 		[FluentReference]
 		const string EndTurnDescription = "description-end-turn";
 
+		[FluentReference("minutes")]
+		const string SetupStartedNotice = "notification-setup-started";
+
+		[FluentReference("seconds")]
+		const string SetupEndingNotice = "notification-setup-ending";
+
+		[FluentReference]
+		const string SetupOverNotice = "notification-setup-over";
+
 		readonly TurnManagerInfo info;
 		readonly List<(int ClientId, Order Order)> heldOrders = [];
 		readonly HashSet<Player> submitted = [];
@@ -140,6 +183,7 @@ namespace OpenRA.Mods.Common.Traits
 		OrderManager orderManager;
 		int turnLengthTicks;
 		int planningLimitTicks;
+		int setupTicks;
 		int blockedThisTurn;
 
 		public bool Enabled { get; private set; }
@@ -156,6 +200,9 @@ namespace OpenRA.Mods.Common.Traits
 		bool IsPlanning => Phase == TurnPhase.Planning;
 
 		[VerifySync]
+		bool IsSetup => Phase == TurnPhase.Setup;
+
+		[VerifySync]
 		int HeldOrderCount => heldOrders.Count;
 
 		[VerifySync]
@@ -169,6 +216,9 @@ namespace OpenRA.Mods.Common.Traits
 			// Decided at construction so UI loaded during WorldLoaded can rely on it
 			Enabled = world.LobbyInfo.GlobalSettings.OptionOrDefault("turnbased", info.CheckboxEnabled);
 		}
+
+		/// <summary>Real-time setup before turn 1 (orders apply at once).</summary>
+		public bool InSetup => Phase == TurnPhase.Setup;
 
 		/// <summary>True when the host set a planning time limit.</summary>
 		public bool HasPlanningLimit => planningLimitTicks > 0;
@@ -218,6 +268,9 @@ namespace OpenRA.Mods.Common.Traits
 
 			var planningTime = Exts.ParseInt32Invariant(w.LobbyInfo.GlobalSettings.OptionOrDefault("planningtime", info.PlanningTimeLimit.ToStringInvariant()));
 			planningLimitTicks = planningTime * 1000 / w.Timestep;
+
+			var setupMinutes = Exts.ParseInt32Invariant(w.LobbyInfo.GlobalSettings.OptionOrDefault("setuptime", info.SetupTime.ToStringInvariant()));
+			setupTicks = setupMinutes * 60 * 1000 / w.Timestep;
 
 			var console = w.WorldActor.TraitOrDefault<ChatCommands>();
 			if (console != null)
@@ -302,7 +355,7 @@ namespace OpenRA.Mods.Common.Traits
 
 		bool IValidateOrder.OrderValidation(OrderManager orderManager, World world, int clientId, Order order)
 		{
-			if (!Enabled || info.UngatedOrders.Contains(order.OrderString))
+			if (!Enabled || Phase == TurnPhase.Setup || info.UngatedOrders.Contains(order.OrderString))
 				return true;
 
 			this.orderManager = orderManager;
@@ -331,7 +384,35 @@ namespace OpenRA.Mods.Common.Traits
 			if (!Enabled)
 				return;
 
-			if (TurnNumber == 0 || (Phase == TurnPhase.Execution && --ticksLeftInPhase <= 0))
+			if (TurnNumber == 0)
+			{
+				// Setup: real-time play with no gate, then turn 1 planning
+				if (setupTicks > 0 && Phase != TurnPhase.Setup)
+				{
+					Phase = TurnPhase.Setup;
+					ticksLeftInPhase = setupTicks;
+					TextNotificationsManager.AddSystemLine(FluentProvider.GetMessage(SetupStartedNotice, "minutes", setupTicks * world.Timestep / 60000));
+					Log.Write("debug", $"[turns] setup: {setupTicks} ticks of real-time play (world tick {world.WorldTick})");
+					return;
+				}
+
+				if (Phase == TurnPhase.Setup && --ticksLeftInPhase > 0)
+				{
+					foreach (var s in new[] { 30, 10 })
+						if (ticksLeftInPhase == s * 1000 / world.Timestep)
+							TextNotificationsManager.AddSystemLine(FluentProvider.GetMessage(SetupEndingNotice, "seconds", s));
+
+					return;
+				}
+
+				if (Phase == TurnPhase.Setup)
+					TextNotificationsManager.AddSystemLine(FluentProvider.GetMessage(SetupOverNotice));
+
+				StartPlanning();
+				return;
+			}
+
+			if (Phase == TurnPhase.Execution && --ticksLeftInPhase <= 0)
 				StartPlanning();
 		}
 

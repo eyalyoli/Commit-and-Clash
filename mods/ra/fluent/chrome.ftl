@@ -61,6 +61,14 @@ button-debug-panel-power-outage = Power Outage
 ## Turn status panel (simultaneous turns)
 label-turn-planning = PLANNING - Turn { $turn }
 label-turn-executing = EXECUTING - Turn { $turn }
+label-turn-setup = SETUP - real-time play
+label-turn-setup-time-left = Turns start in { $time }
+notification-setup-started = { $minutes ->
+    [one] Setup: 1 minute of real-time play, then simultaneous turns begin.
+   *[other] Setup: { $minutes } minutes of real-time play, then simultaneous turns begin.
+}
+notification-setup-ending = Setup ends in { $seconds } seconds.
+notification-setup-over = Setup is over. Turn 1: plan your orders.
 label-turn-time-left = { $time } left
 label-turn-no-time-limit = No time limit
 label-turn-planned-orders = { $count ->

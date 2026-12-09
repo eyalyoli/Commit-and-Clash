@@ -1133,3 +1133,14 @@ dropdown-planning-time =
 
 options-planning-time =
     .no-limit = No limit
+
+dropdown-setup-time =
+    .label = Setup Time
+    .description = Real-time play at the start of the game, before simultaneous turns begin
+
+options-setup-time =
+    .none = None
+    .minutes = { $minutes ->
+        [one] 1 minute
+       *[other] { $minutes } minutes
+    }

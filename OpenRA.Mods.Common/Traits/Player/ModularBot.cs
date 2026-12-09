@@ -52,6 +52,7 @@ namespace OpenRA.Mods.Common.Traits
 
 		// Turn mode: orders wait here during Execution and are sent as the bot's turn when Planning starts
 		bool turnMode;
+		TurnManager turnManager;
 
 		IBotTick[] tickModules;
 		IBotRespondToAttack[] attackResponseModules;
@@ -75,7 +76,8 @@ namespace OpenRA.Mods.Common.Traits
 
 			IsEnabled = true;
 			player = p;
-			turnMode = p.World.WorldActor.TraitOrDefault<TurnManager>()?.Enabled ?? false;
+			turnManager = p.World.WorldActor.TraitOrDefault<TurnManager>();
+			turnMode = turnManager?.Enabled ?? false;
 			tickModules = p.PlayerActor.TraitsImplementing<IBotTick>().ToArray();
 			attackResponseModules = p.PlayerActor.TraitsImplementing<IBotRespondToAttack>().ToArray();
 			foreach (var ibe in p.PlayerActor.TraitsImplementing<IBotEnabled>())
@@ -102,7 +104,8 @@ namespace OpenRA.Mods.Common.Traits
 				});
 			}
 
-			if (turnMode)
+			// During Setup the bot plays in real time like everyone else
+			if (turnMode && !turnManager.InSetup)
 				return;
 
 			var ordersToIssueThisTick = Math.Min((orders.Count + info.MinOrderQuotientPerTick - 1) / info.MinOrderQuotientPerTick, orders.Count);

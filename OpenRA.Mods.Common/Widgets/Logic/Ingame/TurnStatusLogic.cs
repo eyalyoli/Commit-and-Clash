@@ -63,6 +63,13 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 		[FluentReference]
 		const string Waiting = "button-end-turn-waiting";
 
+		[FluentReference]
+		const string SetupTitle = "label-turn-setup";
+
+		[FluentReference("time")]
+		const string SetupTimeLeft = "label-turn-setup-time-left";
+
+		static readonly Color SetupColor = Color.FromArgb(120, 200, 255);
 		static readonly Color PlanningColor = Color.FromArgb(255, 220, 60);
 		static readonly Color ExecutingColor = Color.FromArgb(90, 230, 90);
 		static readonly Color InactiveColor = Color.FromArgb(150, 150, 150);
@@ -74,12 +81,15 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 			bool IsPlanning() => turns.Phase == TurnPhase.Planning;
 
 			var phase = widget.Get<LabelWidget>("PHASE");
-			phase.GetText = () => FluentProvider.GetMessage(IsPlanning() ? PlanningTitle : ExecutingTitle, "turn", turns.TurnNumber);
-			phase.GetColor = () => IsPlanning() ? PlanningColor : ExecutingColor;
+			phase.GetText = () => turns.InSetup ? FluentProvider.GetMessage(SetupTitle)
+				: FluentProvider.GetMessage(IsPlanning() ? PlanningTitle : ExecutingTitle, "turn", turns.TurnNumber);
+			phase.GetColor = () => turns.InSetup ? SetupColor : IsPlanning() ? PlanningColor : ExecutingColor;
 
 			var noTimeLimit = FluentProvider.GetMessage(NoTimeLimit);
 			var time = widget.Get<LabelWidget>("TIME");
-			time.GetText = () => IsPlanning() && !turns.HasPlanningLimit
+			time.GetText = () => turns.InSetup
+				? FluentProvider.GetMessage(SetupTimeLeft, "time", WidgetUtils.FormatTime(turns.TicksLeftInPhase, world.Timestep))
+				: IsPlanning() && !turns.HasPlanningLimit
 				? noTimeLimit
 				: FluentProvider.GetMessage(TimeLeft, "time", WidgetUtils.FormatTime(turns.TicksLeftInPhase, world.Timestep));
 
@@ -154,7 +164,7 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 			var waitingText = FluentProvider.GetMessage(Waiting);
 			bool LocalPlayerSubmitted() => turns.HasSubmitted(world.LocalPlayer);
 
-			endTurn.IsVisible = () => world.LocalPlayer != null && turns.MustSubmit(world.LocalPlayer);
+			endTurn.IsVisible = () => !turns.InSetup && world.LocalPlayer != null && turns.MustSubmit(world.LocalPlayer);
 			endTurn.IsDisabled = () => !IsPlanning() || LocalPlayerSubmitted();
 			endTurn.GetText = () => LocalPlayerSubmitted() ? waitingText : endTurnText;
 			endTurn.OnClick = () => world.IssueOrder(new Order(TurnManager.EndTurnOrder, world.LocalPlayer.PlayerActor, false));
