@@ -83,7 +83,7 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 				debugSettings.SyncCheckBotModuleCode = defaultDebugSettings.SyncCheckBotModuleCode;
 				debugSettings.BotDebug = defaultDebugSettings.BotDebug;
 				debugSettings.LuaDebug = defaultDebugSettings.LuaDebug;
-				debugSettings.SendSystemInformation = defaultDebugSettings.SendSystemInformation;
+				debugSettings.SendSystemInformation = false; // Commit & Clash: opt-in, as in the first-launch prompt
 				debugSettings.CheckVersion = defaultDebugSettings.CheckVersion;
 				debugSettings.EnableDebugCommandsInReplays = defaultDebugSettings.EnableDebugCommandsInReplays;
 				debugSettings.EnableSimulationPerfLogging = defaultDebugSettings.EnableSimulationPerfLogging;
