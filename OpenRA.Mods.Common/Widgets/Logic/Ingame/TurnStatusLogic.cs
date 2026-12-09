@@ -220,6 +220,9 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 			endTurn.IsDisabled = () => !IsPlanning() || LocalPlayerSubmitted();
 			endTurn.GetText = () => LocalPlayerSubmitted() ? waitingText : endTurnText;
 			endTurn.OnClick = () => world.IssueOrder(new Order(TurnManager.EndTurnOrder, world.LocalPlayer.PlayerActor, false));
+
+			// Lay out once now, so the first frame doesn't draw before the first Tick
+			Tick();
 		}
 
 		/// <summary>Stack the visible rows under the title, so hidden ones leave no gap.</summary>

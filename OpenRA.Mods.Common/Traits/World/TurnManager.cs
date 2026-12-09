@@ -251,23 +251,31 @@ namespace OpenRA.Mods.Common.Traits
 		public int PlannedOrderCount(Player p) => EffectivePlannedOrders(p).Count();
 
 		/// <summary>
-		/// The player's held orders that will still matter when released: a unit's later non-queued order
-		/// replaces its earlier targeted orders (moves, attacks), so those are left out. Targetless and
-		/// player-level orders (deploy, stop, production) always count.
+		/// The player's held orders that will still matter when released. A unit's later non-queued activity order
+		/// (a targeted order such as move or attack, or Stop, Scatter or Deploy) cancels its earlier activity orders,
+		/// so those are left out. Other orders (stance, production, player-level) always count.
 		/// </summary>
 		public IEnumerable<Order> EffectivePlannedOrders(Player p)
 		{
 			var orders = heldOrders.Select(h => h.Order).Where(o => o.Subject.Owner == p).ToList();
 			var restartAt = new Dictionary<Actor, int>();
 			for (var i = 0; i < orders.Count; i++)
-				if (IsUnitTargetedOrder(orders[i]) && !orders[i].Queued)
+				if (IsUnitActivityOrder(orders[i]) && !orders[i].Queued)
 					restartAt[orders[i].Subject] = i;
 
-			return orders.Where((o, i) => !IsUnitTargetedOrder(o) || !restartAt.TryGetValue(o.Subject, out var r) || i >= r);
+			return orders.Where((o, i) => !IsUnitActivityOrder(o) || !restartAt.TryGetValue(o.Subject, out var r) || i >= r);
 		}
 
-		static bool IsUnitTargetedOrder(Order o) =>
-			o.Target.Type != TargetType.Invalid && !PlacementOrders.Contains(o.OrderString) && o.Subject.IsInWorld && o.Subject.OccupiesSpace != null;
+		/// <summary>Targetless orders that replace a unit's current activity when not queued.</summary>
+		static readonly HashSet<string> TargetlessActivityOrders = ["Stop", "Scatter", "DeployTransform", "Unload"];
+
+		static bool IsUnitActivityOrder(Order o)
+		{
+			if (!o.Subject.IsInWorld || o.Subject.OccupiesSpace == null || PlacementOrders.Contains(o.OrderString))
+				return false;
+
+			return o.Target.Type != TargetType.Invalid || TargetlessActivityOrders.Contains(o.OrderString);
+		}
 
 		/// <summary>Actor types the player ordered built this turn (production orders), in order.</summary>
 		public IEnumerable<string> PlannedProduction(Player p) => heldOrders
