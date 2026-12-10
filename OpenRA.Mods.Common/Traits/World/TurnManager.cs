@@ -267,13 +267,18 @@ namespace OpenRA.Mods.Common.Traits
 				if (IsUnitActivityOrder(orders[i]) && (!orders[i].Queued || orders[i].OrderString == "Sell"))
 					restartAt[orders[i].Subject] = i;
 
-			// Production starts that this turn's cancels take back entirely add nothing, so neither counts
+			// Production starts that this turn's cancels take back entirely, without touching items already queued,
+			// add nothing, so neither the starts nor the cancels count
 			var undone = orders
 				.Where(o => o.OrderString == "StartProduction" && o.TargetString != null)
 				.Select(o => (o.Subject, o.TargetString))
 				.Distinct()
-				.Where(key => ProductionAmount(orders, key, "StartProduction") == ProductionAmount(orders, key, "CancelProduction")
-					&& !SimulateQueue(key.Subject, key.TargetString).Any(e => e.Planned))
+				.Where(key =>
+				{
+					var after = SimulateQueue(key.Subject, key.TargetString);
+					var before = SimulateQueue(key.Subject, key.TargetString, applyStarts: false, applyCancels: false);
+					return !after.Any(e => e.Planned) && after.Count == before.Count;
+				})
 				.ToHashSet();
 
 			return orders.Where((o, i) =>
@@ -281,14 +286,16 @@ namespace OpenRA.Mods.Common.Traits
 				&& !((o.OrderString == "StartProduction" || o.OrderString == "CancelProduction") && undone.Contains((o.Subject, o.TargetString))));
 		}
 
-		static int ProductionAmount(List<Order> orders, (Actor Subject, string Item) key, string orderString) => orders
-			.Where(o => o.OrderString == orderString && o.Subject == key.Subject && o.TargetString == key.Item)
-			.Sum(o => (int)Math.Max(1, o.ExtraData));
-
-		/// <summary>A non-queued deploy or unload that can't happen now: it returns at release without doing anything.</summary>
+		/// <summary>A deploy or unload that can't happen now: it returns at release without doing anything.</summary>
 		static bool IsNoOp(Order o)
 		{
-			if (o.Queued || !o.Subject.IsInWorld)
+			if (!o.Subject.IsInWorld)
+				return false;
+
+			if (o.OrderString == "GrantConditionOnDeploy")
+				return !o.Subject.TraitsImplementing<GrantConditionOnDeploy>().Any(g => !g.IsTraitDisabled && !g.IsTraitPaused);
+
+			if (o.Queued)
 				return false;
 
 			if (o.OrderString == "DeployTransform")
@@ -301,7 +308,8 @@ namespace OpenRA.Mods.Common.Traits
 		}
 
 		/// <summary>Targetless orders that replace a unit's current activity (Sell even when queued).</summary>
-		static readonly HashSet<string> TargetlessActivityOrders = ["Stop", "ReturnToBase", "DeployTransform", "Unload", "Sell", "Detonate"];
+		static readonly HashSet<string> TargetlessActivityOrders =
+			["Stop", "ReturnToBase", "DeployTransform", "GrantConditionOnDeploy", "Unload", "Sell", "Detonate"];
 
 		/// <summary>Targeted orders that don't touch the unit's current activity.</summary>
 		static readonly HashSet<string> TargetedNonActivityOrders = ["Disguise", "BeginMinefield", "SetRallyPoint"];
@@ -311,9 +319,6 @@ namespace OpenRA.Mods.Common.Traits
 			if (!o.Subject.IsInWorld || o.Subject.OccupiesSpace == null
 				|| PlacementOrders.Contains(o.OrderString) || TargetedNonActivityOrders.Contains(o.OrderString))
 				return false;
-
-			if (o.OrderString == "GrantConditionOnDeploy")
-				return o.Subject.TraitsImplementing<GrantConditionOnDeploy>().Any(g => !g.IsTraitDisabled && !g.IsTraitPaused);
 
 			return o.Target.Type != TargetType.Invalid || TargetlessActivityOrders.Contains(o.OrderString);
 		}
@@ -346,8 +351,11 @@ namespace OpenRA.Mods.Common.Traits
 			PlacementOrders.Contains(order.OrderString) && order.Subject.Owner == p && order.TargetString == item;
 
 		/// <summary>Ready items of this type in the actor's production queues once this turn's held orders resolve.</summary>
-		public int ReadyAfterPlannedCancels(Actor queueActor, string item) =>
-			SimulateQueue(queueActor, item).Count(e => !e.Planned && e.Done);
+		/// A planned start can still be refused at release (build limit, cash, lost tech), and then a held cancel takes
+		/// a ready item instead, so count both ways and keep the lower: this feeds CanPlan.
+		public int ReadyAfterPlannedCancels(Actor queueActor, string item) => Math.Min(
+			SimulateQueue(queueActor, item).Count(e => !e.Planned && e.Done),
+			SimulateQueue(queueActor, item, applyStarts: false).Count(e => e.Done));
 
 		/// <summary>
 		/// The actor's queue entries of one item type, oldest first, after replaying this turn's held StartProduction
@@ -355,7 +363,7 @@ namespace OpenRA.Mods.Common.Traits
 		/// start, not queued, goes in right after the item in production), a cancel removes the newest entry.
 		/// Planned = added by a held start. Build limits and cash are not checked, so this is a preview.
 		/// </summary>
-		List<(bool Planned, bool Done)> SimulateQueue(Actor queueActor, string item)
+		List<(bool Planned, bool Done)> SimulateQueue(Actor queueActor, string item, bool applyStarts = true, bool applyCancels = true)
 		{
 			var queues = queueActor.TraitsImplementing<ProductionQueue>().ToList();
 			var queue = queues.FirstOrDefault(q => q.AllQueued().Any(i => i.Item == item))
@@ -372,7 +380,7 @@ namespace OpenRA.Mods.Common.Traits
 					continue;
 
 				var n = (int)Math.Max(1, order.ExtraData);
-				if (order.OrderString == "StartProduction")
+				if (order.OrderString == "StartProduction" && applyStarts)
 				{
 					for (var i = 0; i < n; i++)
 					{
@@ -381,7 +389,7 @@ namespace OpenRA.Mods.Common.Traits
 						entries.Insert(index, (true, false));
 					}
 				}
-				else if (order.OrderString == "CancelProduction")
+				else if (order.OrderString == "CancelProduction" && applyCancels)
 					entries.RemoveRange(Math.Max(0, entries.Count - n), Math.Min(n, entries.Count));
 			}
 

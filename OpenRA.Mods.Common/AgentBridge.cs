@@ -298,7 +298,7 @@ namespace OpenRA.Mods.Common
 
 		static bool CenterOn(WPos pos)
 		{
-			Game.CurrentWorldRenderer.Viewport.Center(pos);
+			Game.GetCurrentWorldRenderer().Viewport.Center(pos);
 			return true;
 		}
 
@@ -358,7 +358,7 @@ namespace OpenRA.Mods.Common
 			int2 location;
 			if (args.TryGetProperty("cell", out var cell))
 			{
-				var wr = Game.CurrentWorldRenderer;
+				var wr = Game.GetCurrentWorldRenderer();
 				var pos = world.Map.CenterOfCell(ToCell(cell));
 				wr.Viewport.Center(pos);
 				location = wr.Viewport.WorldToViewPx(wr.ScreenPxPosition(pos));
