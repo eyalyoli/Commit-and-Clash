@@ -130,7 +130,8 @@ namespace OpenRA.Mods.Common.Traits
 			}
 
 			world.IssueOrder(new Order(TurnManager.EndTurnOrder, player.PlayerActor, false));
-			Log.Write("debug", $"[turns] turn {turnNumber}: bot {player.ResolvedPlayerName} sent {seen.Count} orders ({queued - seen.Count} repeats dropped) and ended turn");
+			Log.Write("debug", $"[turns] turn {turnNumber}: bot {player.ResolvedPlayerName} sent {seen.Count} orders "
+				+ $"({queued - seen.Count} repeats dropped) and ended turn");
 		}
 
 		static string OrderKey(Order o)

@@ -178,18 +178,23 @@ namespace OpenRA.Mods.Common.Traits
 		[FluentReference]
 		const string SetupOverNotice = "notification-setup-over";
 
+		/// <summary>
+		/// After the planning time runs out, late players' orders still in transit (issued a few net frames
+		/// earlier, before their clock showed 0) are held for this long before the turn is auto-ended.
+		/// </summary>
+		const int PlanningGraceMilliseconds = 1000;
+
 		readonly TurnManagerInfo info;
 		readonly List<(int ClientId, Order Order)> heldOrders = [];
 		readonly HashSet<Player> submitted = [];
 		readonly HashSet<Player> disconnected = [];
-		World world;
+		readonly World world;
 		OrderManager orderManager;
 		int turnLengthTicks;
 		int planningLimitTicks;
-		int setupTicks;
 		int blockedThisTurn;
 
-		public bool Enabled { get; private set; }
+		public bool Enabled { get; }
 
 		public TurnPhase Phase { get; private set; }
 
@@ -202,6 +207,8 @@ namespace OpenRA.Mods.Common.Traits
 		[VerifySync]
 		bool setupAnnounced;
 
+		// Read by the sync hash through [VerifySync], which the unused-member analyzer can't see
+#pragma warning disable IDE0051
 		[VerifySync]
 		bool IsPlanning => Phase == TurnPhase.Planning;
 
@@ -213,6 +220,7 @@ namespace OpenRA.Mods.Common.Traits
 
 		[VerifySync]
 		int SubmittedCount => submitted.Count;
+#pragma warning restore IDE0051
 
 		public TurnManager(World world, TurnManagerInfo info)
 		{
@@ -230,16 +238,10 @@ namespace OpenRA.Mods.Common.Traits
 		public bool HasPlanningLimit => planningLimitTicks > 0;
 
 		/// <summary>Length of the Setup phase in ticks (0 = no setup).</summary>
-		public int SetupLength => setupTicks;
+		public int SetupLength { get; private set; }
 
 		/// <summary>Ticks left in the current phase, for UI (Planning: only when there is a limit).</summary>
 		public int TicksLeftInPhase => Math.Max(0, ticksLeftInPhase);
-
-		/// <summary>
-		/// After the planning time runs out, late players' orders still in transit (issued a few net frames
-		/// earlier, before their clock showed 0) are held for this long before the turn is auto-ended.
-		/// </summary>
-		const int PlanningGraceMilliseconds = 1000;
 
 		/// <summary>Players that must still press End Turn before Execution can start.</summary>
 		public IEnumerable<Player> PlayersToWaitFor => world.Players.Where(p => MustSubmit(p) && !submitted.Contains(p));
@@ -252,7 +254,7 @@ namespace OpenRA.Mods.Common.Traits
 
 		/// <summary>
 		/// The player's held orders that will still matter when released. A unit's later non-queued activity order
-		/// (a targeted order such as move or attack, or Stop, Scatter or Deploy) cancels its earlier activity orders,
+		/// (a targeted order such as move or attack, or Stop or Deploy) cancels its earlier activity orders,
 		/// so those are left out. Other orders (stance, production, player-level) always count. Deploy and Unload
 		/// only cancel when they can happen: the world is paused in Planning, so checking now matches the release.
 		/// </summary>
@@ -268,7 +270,7 @@ namespace OpenRA.Mods.Common.Traits
 		}
 
 		/// <summary>Targetless orders that replace a unit's current activity when not queued.</summary>
-		static readonly HashSet<string> TargetlessActivityOrders = ["Stop", "Scatter", "GrantConditionOnDeploy", "ReturnToBase"];
+		static readonly HashSet<string> TargetlessActivityOrders = ["Stop", "ReturnToBase"];
 
 		/// <summary>Targeted orders that don't touch the unit's current activity.</summary>
 		static readonly HashSet<string> TargetedNonActivityOrders = ["Disguise", "BeginMinefield", "SetRallyPoint"];
@@ -285,6 +287,9 @@ namespace OpenRA.Mods.Common.Traits
 
 			if (o.OrderString == "Unload")
 				return o.Subject.TraitsImplementing<Cargo>().Any(c => c.CanUnload());
+
+			if (o.OrderString == "GrantConditionOnDeploy")
+				return o.Subject.TraitsImplementing<GrantConditionOnDeploy>().Any(g => !g.IsTraitDisabled && !g.IsTraitPaused);
 
 			return o.Target.Type != TargetType.Invalid || TargetlessActivityOrders.Contains(o.OrderString);
 		}
@@ -391,13 +396,13 @@ namespace OpenRA.Mods.Common.Traits
 			planningLimitTicks = planningTime * 1000 / w.Timestep;
 
 			var setupMinutes = Exts.ParseInt32Invariant(w.LobbyInfo.GlobalSettings.OptionOrDefault("setuptime", info.SetupTime.ToStringInvariant()));
-			setupTicks = setupMinutes * 60 * 1000 / w.Timestep;
+			SetupLength = setupMinutes * 60 * 1000 / w.Timestep;
 
 			// Shown from the first frame (the first tick announces it); without Setup, turn 1 planning starts after that tick
-			if (setupTicks > 0)
+			if (SetupLength > 0)
 			{
 				Phase = TurnPhase.Setup;
-				ticksLeftInPhase = setupTicks;
+				ticksLeftInPhase = SetupLength;
 			}
 
 			var console = w.WorldActor.TraitOrDefault<ChatCommands>();
@@ -543,11 +548,11 @@ namespace OpenRA.Mods.Common.Traits
 			if (TurnNumber == 0)
 			{
 				// Setup: real-time play with no gate, then turn 1 planning
-				if (setupTicks > 0 && !setupAnnounced)
+				if (SetupLength > 0 && !setupAnnounced)
 				{
 					setupAnnounced = true;
-					TextNotificationsManager.AddSystemLine(FluentProvider.GetMessage(SetupStartedNotice, "minutes", setupTicks * world.Timestep / 60000));
-					Log.Write("debug", $"[turns] setup: {setupTicks} ticks of real-time play (world tick {world.WorldTick})");
+					TextNotificationsManager.AddSystemLine(FluentProvider.GetMessage(SetupStartedNotice, "minutes", SetupLength * world.Timestep / 60000));
+					Log.Write("debug", $"[turns] setup: {SetupLength} ticks of real-time play (world tick {world.WorldTick})");
 					return;
 				}
 

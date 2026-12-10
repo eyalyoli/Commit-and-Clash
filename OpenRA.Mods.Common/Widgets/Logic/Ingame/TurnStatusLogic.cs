@@ -107,13 +107,13 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 		[FluentReference("time")]
 		const string SetupTimeLeft = "label-turn-setup-time-left";
 
+		const int RowGap = 6;
+		const int BottomPadding = 12;
+
 		static readonly Color SetupColor = Color.FromArgb(120, 200, 255);
 		static readonly Color PlanningColor = Color.FromArgb(255, 220, 60);
 		static readonly Color ExecutingColor = Color.FromArgb(90, 230, 90);
 		static readonly Color InactiveColor = Color.FromArgb(150, 150, 150);
-
-		const int RowGap = 6;
-		const int BottomPadding = 12;
 
 		readonly Widget panel;
 		readonly Widget phaseLabel;
@@ -177,7 +177,7 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 			var y = 0;
 			foreach (var player in world.Players.Where(p => p.Playable && !p.NonCombatant))
 			{
-				var row = (LabelWidget)template.Clone();
+				var row = template.Clone();
 				row.Bounds.Y = y;
 				y += template.Bounds.Height;
 

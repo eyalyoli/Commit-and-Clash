@@ -44,7 +44,9 @@ namespace OpenRA
 		public static CursorManager Cursor;
 		public static bool HideCursor;
 
+#pragma warning disable IDE0032 // Keep upstream's field; CurrentWorldRenderer only exposes it
 		static WorldRenderer worldRenderer;
+#pragma warning restore IDE0032
 		static string modLaunchWrapper;
 
 		internal static OrderManager OrderManager;
