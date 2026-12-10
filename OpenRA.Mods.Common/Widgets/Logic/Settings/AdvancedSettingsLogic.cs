@@ -47,8 +47,9 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 			var ssi = panel.Get<CheckboxWidget>("SENDSYSINFO_CHECKBOX");
 			ssi.IsDisabled = () => !gameSettings.FetchNews;
 
-			// Commit & Clash doesn't send system information (see SystemInfoPromptLogic)
-			panel.Get("SENDSYSINFO_CHECKBOX_CONTAINER").IsVisible = () => !SystemInfoPromptLogic.DisabledInFork;
+			// Commit & Clash doesn't use these upstream feeds (see WebServices.UpstreamFeedsDisabled)
+			foreach (var id in new[] { "FETCH_NEWS_CHECKBOX_CONTAINER", "CHECK_VERSION_CHECKBOX_CONTAINER", "SENDSYSINFO_CHECKBOX_CONTAINER" })
+				panel.Get(id).IsVisible = () => !WebServices.UpstreamFeedsDisabled;
 
 			// Developer
 			SettingsUtils.BindCheckboxPref(panel, "BOTDEBUG_CHECKBOX", debugSettings, "BotDebug");

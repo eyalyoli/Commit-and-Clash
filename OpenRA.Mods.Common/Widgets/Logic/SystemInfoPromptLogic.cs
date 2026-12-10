@@ -39,17 +39,14 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 			};
 		}
 
-		/// <summary>Commit &amp; Clash: system information goes to OpenRA's servers, so the fork neither asks nor sends it.</summary>
-		public static bool DisabledInFork => true;
-
 		public static bool ShouldShowPrompt()
 		{
-			return !DisabledInFork && Game.Settings.Debug.SystemInformationVersionPrompt < SystemInformationVersion;
+			return !WebServices.UpstreamFeedsDisabled && Game.Settings.Debug.SystemInformationVersionPrompt < SystemInformationVersion;
 		}
 
 		public static string CreateParameterString()
 		{
-			if (DisabledInFork || !Game.Settings.Debug.SendSystemInformation)
+			if (WebServices.UpstreamFeedsDisabled || !Game.Settings.Debug.SendSystemInformation)
 				return "";
 
 			return $"&sysinfoversion={SystemInformationVersion}&"
