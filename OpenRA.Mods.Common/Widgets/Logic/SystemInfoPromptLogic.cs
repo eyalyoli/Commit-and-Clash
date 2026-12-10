@@ -39,14 +39,17 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 			};
 		}
 
+		/// <summary>Commit &amp; Clash: system information goes to OpenRA's servers, so the fork neither asks nor sends it.</summary>
+		public static readonly bool DisabledInFork = true;
+
 		public static bool ShouldShowPrompt()
 		{
-			return Game.Settings.Debug.SystemInformationVersionPrompt < SystemInformationVersion;
+			return !DisabledInFork && Game.Settings.Debug.SystemInformationVersionPrompt < SystemInformationVersion;
 		}
 
 		public static string CreateParameterString()
 		{
-			if (!Game.Settings.Debug.SendSystemInformation)
+			if (DisabledInFork || !Game.Settings.Debug.SendSystemInformation)
 				return "";
 
 			return $"&sysinfoversion={SystemInformationVersion}&"
@@ -58,10 +61,6 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 		[ObjectCreator.UseCtor]
 		public SystemInfoPromptLogic(Widget widget, Action onComplete)
 		{
-			// Commit & Clash: the prompt starts unticked, so players opt in. Set here rather than as the settings
-			// default: settings.yaml is shared with stock OpenRA and only non-default values are saved.
-			Game.Settings.Debug.SendSystemInformation = false;
-
 			var sysInfoCheckbox = widget.Get<CheckboxWidget>("SYSINFO_CHECKBOX");
 			sysInfoCheckbox.IsChecked = () => Game.Settings.Debug.SendSystemInformation;
 			sysInfoCheckbox.OnClick = () => Game.Settings.Debug.SendSystemInformation ^= true;

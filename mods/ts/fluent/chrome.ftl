@@ -73,3 +73,6 @@ button-mainmenu-prerelease-notification-continue = I Understand
 
 ## settings-hotkeys.yaml
 hotkey-group-depth-preview-debug = Depth Preview Debug
+
+## Commit & Clash (common|chrome/mainmenu.yaml)
+label-game-credit = Turn-based play, built on OpenRA

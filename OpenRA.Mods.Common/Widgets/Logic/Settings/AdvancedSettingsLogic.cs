@@ -47,6 +47,9 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 			var ssi = panel.Get<CheckboxWidget>("SENDSYSINFO_CHECKBOX");
 			ssi.IsDisabled = () => !gameSettings.FetchNews;
 
+			// Commit & Clash doesn't send system information (see SystemInfoPromptLogic)
+			panel.Get("SENDSYSINFO_CHECKBOX_CONTAINER").IsVisible = () => !SystemInfoPromptLogic.DisabledInFork;
+
 			// Developer
 			SettingsUtils.BindCheckboxPref(panel, "BOTDEBUG_CHECKBOX", debugSettings, "BotDebug");
 			SettingsUtils.BindCheckboxPref(panel, "LUADEBUG_CHECKBOX", debugSettings, "LuaDebug");
@@ -83,7 +86,7 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 				debugSettings.SyncCheckBotModuleCode = defaultDebugSettings.SyncCheckBotModuleCode;
 				debugSettings.BotDebug = defaultDebugSettings.BotDebug;
 				debugSettings.LuaDebug = defaultDebugSettings.LuaDebug;
-				debugSettings.SendSystemInformation = false; // Commit & Clash: opt-in, as in the first-launch prompt
+				debugSettings.SendSystemInformation = defaultDebugSettings.SendSystemInformation;
 				debugSettings.CheckVersion = defaultDebugSettings.CheckVersion;
 				debugSettings.EnableDebugCommandsInReplays = defaultDebugSettings.EnableDebugCommandsInReplays;
 				debugSettings.EnableSimulationPerfLogging = defaultDebugSettings.EnableSimulationPerfLogging;
