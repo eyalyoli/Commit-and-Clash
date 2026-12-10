@@ -40,7 +40,7 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 		}
 
 		/// <summary>Commit &amp; Clash: system information goes to OpenRA's servers, so the fork neither asks nor sends it.</summary>
-		public static readonly bool DisabledInFork = true;
+		public static bool DisabledInFork => true;
 
 		public static bool ShouldShowPrompt()
 		{
