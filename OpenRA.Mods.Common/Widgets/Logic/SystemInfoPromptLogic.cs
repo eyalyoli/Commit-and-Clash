@@ -41,12 +41,12 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 
 		public static bool ShouldShowPrompt()
 		{
-			return Game.Settings.Debug.SystemInformationVersionPrompt < SystemInformationVersion;
+			return !WebServices.UpstreamFeedsDisabled && Game.Settings.Debug.SystemInformationVersionPrompt < SystemInformationVersion;
 		}
 
 		public static string CreateParameterString()
 		{
-			if (!Game.Settings.Debug.SendSystemInformation)
+			if (WebServices.UpstreamFeedsDisabled || !Game.Settings.Debug.SendSystemInformation)
 				return "";
 
 			return $"&sysinfoversion={SystemInformationVersion}&"

@@ -85,3 +85,6 @@ button-end-turn = End Turn
 button-end-turn-waiting = Waiting...
 
 label-turn-planned-icon = PLANNED
+
+## Commit & Clash (common|chrome/mainmenu.yaml)
+label-game-credit = Turn-based play, built on OpenRA

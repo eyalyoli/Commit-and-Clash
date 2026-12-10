@@ -219,7 +219,8 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 			var newsBG = widget.GetOrNull("NEWS_BG");
 			if (newsBG != null)
 			{
-				newsBG.IsVisible = () => Game.Settings.Game.FetchNews && menuType != MenuType.None && menuType != MenuType.StartupPrompts;
+				newsBG.IsVisible = () => !WebServices.UpstreamFeedsDisabled && Game.Settings.Game.FetchNews
+					&& menuType != MenuType.None && menuType != MenuType.StartupPrompts;
 
 				newsPanel = Ui.LoadWidget<ScrollPanelWidget>("NEWS_PANEL", null, []);
 				newsTemplate = newsPanel.Get("NEWS_ITEM_TEMPLATE");
@@ -234,7 +235,7 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 
 			// Check for updates in the background
 			var webServices = modData.GetOrCreate<WebServices>();
-			if (Game.Settings.Debug.CheckVersion)
+			if (!WebServices.UpstreamFeedsDisabled && Game.Settings.Debug.CheckVersion)
 				webServices.CheckModVersion();
 
 			var updateLabel = rootMenu.GetOrNull("UPDATE_NOTICE");
@@ -281,7 +282,7 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 
 		void LoadAndDisplayNews(WebServices webServices, Widget newsBG)
 		{
-			if (newsBG != null && Game.Settings.Game.FetchNews)
+			if (newsBG != null && !WebServices.UpstreamFeedsDisabled && Game.Settings.Game.FetchNews)
 			{
 				var cacheFile = Path.Combine(Platform.SupportDir, webServices.GameNewsFileName);
 				var currentNews = ParseNews(cacheFile);

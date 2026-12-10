@@ -18,6 +18,12 @@ namespace OpenRA.Mods.Common
 
 	public class WebServices : IGlobalModData
 	{
+		/// <summary>
+		/// Commit &amp; Clash: OpenRA's news feed, update check and system information are about stock OpenRA,
+		/// so the fork doesn't fetch, check or send them. Server list, map repository and accounts are unchanged.
+		/// </summary>
+		public static bool UpstreamFeedsDisabled => true;
+
 		public readonly string ServerList = "https://master.openra.net/games";
 		public readonly string ServerAdvertise = "https://master.openra.net/ping";
 		public readonly string MapRepository = "https://resource.openra.net/map/";

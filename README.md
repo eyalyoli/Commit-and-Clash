@@ -1,60 +1,60 @@
-# OpenRA
+<p align="center"><img src="packaging/artwork/ra_512x512.png" alt="Commit &amp; Clash logo" width="256"></p>
 
-A Libre/Free Real Time Strategy game engine supporting early Westwood classics.
+# Commit & Clash
 
-* Website: [https://www.openra.net](https://www.openra.net)
-* Chat: [#openra on Libera](ircs://irc.libera.chat:6697/openra) ([web](https://web.libera.chat/#openra)) or [Discord](https://discord.openra.net) ![Discord Badge](https://discordapp.com/api/guilds/153649279762694144/widget.png)
-* Repository: [https://github.com/OpenRA/OpenRA](https://github.com/OpenRA/OpenRA) ![Continuous Integration](https://github.com/OpenRA/OpenRA/workflows/Continuous%20Integration/badge.svg)
+**Turn-based Red Alert for the agentic coding era.** Plan your moves while your AI agent works, then watch them clash.
 
-Please read the [FAQ](https://github.com/OpenRA/OpenRA/wiki/FAQ) in our [Wiki](https://github.com/OpenRA/OpenRA/wiki) and report problems at [https://github.com/OpenRA/OpenRA/issues](https://github.com/OpenRA/OpenRA/issues).
+Commit & Clash is a fork of [OpenRA](https://github.com/OpenRA/OpenRA) that turns the classic real-time strategy game into **simultaneous turns** (often called "WeGo"). Every player plans at the same time, everyone presses **End Turn**, and then all orders play out together for a few seconds.
 
-Join the [Forum](https://forum.openra.net/) for discussion.
+## Why we made it
+
+We love Red Alert and the Command & Conquer games of that era. They are some of the best strategy games ever made.
+
+Then came agentic coding. You give Claude a task and you wait: a minute here, five minutes there. Filling that gap with other work means constant context switching, and over a day it leaves you physically and mentally drained. Some people call it **AI fry** or **brain fry**. The usual fillers (social media, another task) make it worse.
+
+We chose to fill the wait with something different: an old, nostalgic game that's fun and social but doesn't take much thinking. When we found OpenRA, a faithful open-source remake of these classics, we were thrilled. Real-time play doesn't mix with coding, though, because the game punishes you for looking away. So we made it turn-based: the game waits for you, you play a turn while your agent works, and you go back to your code when it's done.
+
+## How a turn works
+
+| # | Phase | What happens |
+|---|-------|--------------|
+| 1 | **Setup** (optional) | A few minutes of normal real-time play to build your base, with a countdown on screen |
+| 2 | **Planning** | The game is paused. Give orders: move, attack, build, place. You see your own planned orders; your opponents' stay hidden |
+| 3 | **End Turn** | When every player has ended their turn, all orders are applied at once |
+| 4 | **Execution** | The game runs for a few seconds. Input is locked; watch your plan play out |
+
+- **Host options in the lobby:** turn length (5–30 s), planning time limit (none to 2 min), Setup Time (none to 5 min).
+- **When the planning time runs out**, anyone who hasn't ended their turn is ended automatically, and the orders they planned still run.
+- **Disconnected, defeated and spectating players** never hold up a turn.
+- **AI bots** play by the same rules.
+
+Works for local games against the AI, LAN and online multiplayer.
 
 ## Play
 
-Distributed mods include a reimagining of
+Requirements: the [.NET 10 SDK](https://dotnet.microsoft.com/download) (macOS, Linux or Windows).
 
-* Command & Conquer: Red Alert
-* Command & Conquer: Tiberian Dawn
-* Dune 2000
+```sh
+make                                              # build
+./launch-game.sh Game.Mod=ra                      # run Red Alert
+```
 
-EA has not endorsed and does not support this product.
+In the lobby, tick **Turn-Based** and set Turn Length, Planning Time and Setup Time. The original Red Alert game files are downloaded or installed by the game's content installer on first launch.
 
-Check our [Playing the Game](https://github.com/OpenRA/OpenRA/wiki/Playing-the-game) Guide to win multiplayer matches.
+More detail: [INSTALL.md](INSTALL.md) and the design notes in [docs/plans/simultaneous-turns.md](docs/plans/simultaneous-turns.md).
 
-## Contribute
+## Built on OpenRA
 
-* Please read [INSTALL.md](https://github.com/OpenRA/OpenRA/blob/bleed/INSTALL.md) and [Compiling](https://github.com/OpenRA/OpenRA/wiki/Compiling) on how to set up an OpenRA development environment.
-* See [Hacking](https://github.com/OpenRA/OpenRA/wiki/Hacking) for a (now very outdated) overview of the engine.
-* Read and follow our [Code of Conduct](https://github.com/OpenRA/OpenRA/blob/bleed/CODE_OF_CONDUCT.md).
-* To get your patches merged, please adhere to the [Contributing](https://github.com/OpenRA/OpenRA/blob/bleed/CONTRIBUTING.md) guidelines.
+Commit & Clash would not exist without [OpenRA](https://www.openra.net), the libre/free engine that recreates early Westwood classics. All credit for the engine, the mods and the remakes goes to the OpenRA developers and contributors. This fork adds the turn-based mode on top of OpenRA `playtest-20261026`.
 
-## Mapping
+- OpenRA website: [https://www.openra.net](https://www.openra.net)
+- OpenRA repository: [https://github.com/OpenRA/OpenRA](https://github.com/OpenRA/OpenRA)
 
-* We offer a [Mapping](https://github.com/OpenRA/OpenRA/wiki/Mapping) Tutorial as you can change gameplay drastically with custom rules.
-* For scripted mission have a look at the [Lua API](https://docs.openra.net/en/release/lua/).
-* If you want to share your maps with the community, upload them at the [OpenRA Resource Center](https://resource.openra.net).
-
-## Modding
-
-* Download a copy of the [OpenRA Mod SDK](https://github.com/OpenRA/OpenRAModSDK) to start your own mod.
-* Check the [Modding Guide](https://github.com/OpenRA/OpenRA/wiki/Modding-Guide) to create your own classic RTS.
-* There exists an auto-generated [Trait documentation](https://docs.openra.net/en/latest/release/traits/) to get started with yaml files.
-* Some hints on how to create new OpenRA compatible [Pixelart](https://github.com/OpenRA/OpenRA/wiki/Pixelart).
-* Upload total conversions at [our Mod DB profile](https://www.moddb.com/games/openra/mods).
-
-## Support
-
-* Sponsor a [mirror server](https://github.com/OpenRA/OpenRAWebsiteV3/tree/master/packages) if you have some bandwidth to spare.
-* You can immediately set up a [Dedicated](https://github.com/OpenRA/OpenRA/wiki/Dedicated-Server) Game Server.
+Command & Conquer and Red Alert are trademarks of Electronic Arts. EA has not endorsed and does not support this product.
 
 ## License
-Copyright (c) OpenRA Developers and Contributors
-This file is part of OpenRA, which is free software. It is made
-available to you under the terms of the GNU General Public License
-as published by the Free Software Foundation, either version 3 of
-the License, or (at your option) any later version. For more
-information, see [COPYING](https://github.com/OpenRA/OpenRA/blob/bleed/COPYING).
 
-# Sponsors
-Free code signing on Windows provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+Copyright (c) OpenRA Developers and Contributors.
+Commit & Clash changes are under the same license.
+
+This is free software, made available to you under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. For more information, see [COPYING](COPYING).
