@@ -167,7 +167,7 @@ namespace OpenRA.Mods.Common
 			}
 
 			var world = Game.CurrentWorld ?? throw new InvalidOperationException("no world loaded");
-			var args = string.IsNullOrWhiteSpace(body) ? default : JsonDocument.Parse(body).RootElement;
+			var args = string.IsNullOrWhiteSpace(body) ? default : JsonElement.Parse(body);
 
 			return path switch
 			{
