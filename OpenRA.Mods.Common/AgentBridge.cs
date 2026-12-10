@@ -251,10 +251,11 @@ namespace OpenRA.Mods.Common
 			if (cell != null)
 			{
 				var xy = cell.Split(',');
-				centered = CenterOn(world, world.Map.CenterOfCell(new CPos(int.Parse(xy[0], NumberFormatInfo.InvariantInfo), int.Parse(xy[1], NumberFormatInfo.InvariantInfo))));
+				var target = new CPos(int.Parse(xy[0], NumberFormatInfo.InvariantInfo), int.Parse(xy[1], NumberFormatInfo.InvariantInfo));
+				centered = CenterOn(world.Map.CenterOfCell(target));
 			}
 			else if (center != null)
-				centered = CenterOn(world, ResolveCenter(world, center));
+				centered = CenterOn(ResolveCenter(world, center));
 
 			var dir = Path.Combine(Platform.SupportDir, "Screenshots", "agent");
 			Directory.CreateDirectory(dir);
@@ -276,7 +277,7 @@ namespace OpenRA.Mods.Common
 				? world.Map.CenterOfCell(ToCell(cell))
 				: ResolveCenter(world, args.GetProperty("center").ToString());
 
-			CenterOn(world, pos);
+			CenterOn(pos);
 			return new { centeredOn = new[] { world.Map.CellContaining(pos).X, world.Map.CellContaining(pos).Y } };
 		}
 
@@ -295,9 +296,9 @@ namespace OpenRA.Mods.Common
 			return actor.CenterPosition;
 		}
 
-		static bool CenterOn(World world, WPos pos)
+		static bool CenterOn(WPos pos)
 		{
-			Game.CurrentWorldRenderer.Viewport.Center(pos);
+			Game.GetCurrentWorldRenderer().Viewport.Center(pos);
 			return true;
 		}
 
@@ -357,7 +358,7 @@ namespace OpenRA.Mods.Common
 			int2 location;
 			if (args.TryGetProperty("cell", out var cell))
 			{
-				var wr = Game.CurrentWorldRenderer;
+				var wr = Game.GetCurrentWorldRenderer();
 				var pos = world.Map.CenterOfCell(ToCell(cell));
 				wr.Viewport.Center(pos);
 				location = wr.Viewport.WorldToViewPx(wr.ScreenPxPosition(pos));

@@ -139,7 +139,7 @@ namespace OpenRA
 		public static World CurrentWorld => OrderManager?.World;
 
 		/// <summary>Renderer of <see cref="CurrentWorld"/>. For dev tooling (agent control API).</summary>
-		public static WorldRenderer CurrentWorldRenderer => worldRenderer;
+		public static WorldRenderer GetCurrentWorldRenderer() => worldRenderer;
 
 		/// <summary>Set from Launch.ExitAfterTicks; 0 disables.</summary>
 		public static int ExitAfterWorldTicks;

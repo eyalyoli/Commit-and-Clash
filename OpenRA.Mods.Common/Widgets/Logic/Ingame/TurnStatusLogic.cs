@@ -107,14 +107,25 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 		[FluentReference("time")]
 		const string SetupTimeLeft = "label-turn-setup-time-left";
 
+		const int RowGap = 6;
+		const int BottomPadding = 12;
+
 		static readonly Color SetupColor = Color.FromArgb(120, 200, 255);
 		static readonly Color PlanningColor = Color.FromArgb(255, 220, 60);
 		static readonly Color ExecutingColor = Color.FromArgb(90, 230, 90);
 		static readonly Color InactiveColor = Color.FromArgb(150, 150, 150);
 
+		readonly Widget panel;
+		readonly Widget phaseLabel;
+		readonly Widget[] rows;
+		readonly Widget players;
+		readonly Widget endTurn;
+
 		[ObjectCreator.UseCtor]
 		public TurnStatusLogic(Widget widget, World world)
 		{
+			panel = widget;
+			phaseLabel = widget.Get("PHASE");
 			var turns = world.WorldActor.Trait<TurnManager>();
 			bool IsPlanning() => turns.Phase == TurnPhase.Planning;
 
@@ -136,19 +147,23 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 			orders.GetText = () => FluentProvider.GetMessage(PlannedOrders, "count", turns.PlannedOrderCount(world.LocalPlayer));
 
 			var builds = widget.Get<LabelWidget>("BUILDS");
+			var buildsFont = Game.Renderer.Fonts[builds.Font];
 			string BuildNames()
 			{
-				var names = turns.PlannedProduction(world.LocalPlayer).Select(n =>
+				// "Power Plant x2, Rifle Infantry", cut to the panel width
+				var names = turns.PlannedProductionCounts(world.LocalPlayer).Select(kv =>
 				{
-					var tooltip = world.Map.Rules.Actors[n].TraitInfos<TooltipInfo>().FirstOrDefault(t => t.EnabledByDefault);
-					return tooltip != null ? FluentProvider.GetMessage(tooltip.Name) : n;
+					var tooltip = world.Map.Rules.Actors[kv.Key].TraitInfos<TooltipInfo>().FirstOrDefault(t => t.EnabledByDefault);
+					var name = tooltip != null ? FluentProvider.GetMessage(tooltip.Name) : kv.Key;
+					return kv.Value > 1 ? $"{name} x{kv.Value}" : name;
 				});
 
-				return string.Join(", ", names);
+				var text = FluentProvider.GetMessage(PlannedBuilds, "items", string.Join(", ", names));
+				return WidgetUtils.TruncateText(text, builds.Bounds.Width, buildsFont);
 			}
 
-			builds.IsVisible = () => orders.IsVisible() && turns.PlannedProduction(world.LocalPlayer).Any();
-			builds.GetText = () => FluentProvider.GetMessage(PlannedBuilds, "items", BuildNames());
+			builds.IsVisible = () => orders.IsVisible() && turns.PlannedProductionCounts(world.LocalPlayer).Count > 0;
+			builds.GetText = BuildNames;
 
 			// One row per player in the match
 			var statusReady = FluentProvider.GetMessage(StatusReady);
@@ -162,7 +177,7 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 			var y = 0;
 			foreach (var player in world.Players.Where(p => p.Playable && !p.NonCombatant))
 			{
-				var row = (LabelWidget)template.Clone();
+				var row = template.Clone();
 				row.Bounds.Y = y;
 				y += template.Bounds.Height;
 
@@ -193,10 +208,11 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 			}
 
 			list.Bounds.Height = y;
+			players = list;
+			rows = [time, orders, builds];
 
 			var endTurn = widget.Get<ButtonWidget>("END_TURN");
-			endTurn.Bounds.Y = list.Bounds.Bottom + 8;
-			widget.Bounds.Height = endTurn.Bounds.Bottom + 12;
+			this.endTurn = endTurn;
 
 			var endTurnText = FluentProvider.GetMessage(EndTurn);
 			var waitingText = FluentProvider.GetMessage(Waiting);
@@ -206,6 +222,33 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 			endTurn.IsDisabled = () => !IsPlanning() || LocalPlayerSubmitted();
 			endTurn.GetText = () => LocalPlayerSubmitted() ? waitingText : endTurnText;
 			endTurn.OnClick = () => world.IssueOrder(new Order(TurnManager.EndTurnOrder, world.LocalPlayer.PlayerActor, false));
+
+			// Lay out once now, so the first frame doesn't draw before the first Tick
+			Tick();
+		}
+
+		/// <summary>Stack the visible rows under the title, so hidden ones leave no gap.</summary>
+		public override void Tick()
+		{
+			var y = phaseLabel.Bounds.Bottom;
+			foreach (var row in rows)
+			{
+				if (!row.IsVisible())
+					continue;
+
+				row.Bounds.Y = y;
+				y = row.Bounds.Bottom;
+			}
+
+			players.Bounds.Y = y + RowGap;
+			y = players.Bounds.Bottom;
+			if (endTurn.IsVisible())
+			{
+				endTurn.Bounds.Y = y + RowGap;
+				y = endTurn.Bounds.Bottom;
+			}
+
+			panel.Bounds.Height = y + BottomPadding;
 		}
 	}
 }

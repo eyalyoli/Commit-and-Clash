@@ -178,18 +178,23 @@ namespace OpenRA.Mods.Common.Traits
 		[FluentReference]
 		const string SetupOverNotice = "notification-setup-over";
 
+		/// <summary>
+		/// After the planning time runs out, late players' orders still in transit (issued a few net frames
+		/// earlier, before their clock showed 0) are held for this long before the turn is auto-ended.
+		/// </summary>
+		const int PlanningGraceMilliseconds = 1000;
+
 		readonly TurnManagerInfo info;
 		readonly List<(int ClientId, Order Order)> heldOrders = [];
 		readonly HashSet<Player> submitted = [];
 		readonly HashSet<Player> disconnected = [];
-		World world;
+		readonly World world;
 		OrderManager orderManager;
 		int turnLengthTicks;
 		int planningLimitTicks;
-		int setupTicks;
 		int blockedThisTurn;
 
-		public bool Enabled { get; private set; }
+		public bool Enabled { get; }
 
 		public TurnPhase Phase { get; private set; }
 
@@ -199,6 +204,11 @@ namespace OpenRA.Mods.Common.Traits
 		[VerifySync]
 		int ticksLeftInPhase;
 
+		[VerifySync]
+		bool setupAnnounced;
+
+		// Read by the sync hash through [VerifySync], which the unused-member analyzer can't see
+#pragma warning disable IDE0051
 		[VerifySync]
 		bool IsPlanning => Phase == TurnPhase.Planning;
 
@@ -210,6 +220,7 @@ namespace OpenRA.Mods.Common.Traits
 
 		[VerifySync]
 		int SubmittedCount => submitted.Count;
+#pragma warning restore IDE0051
 
 		public TurnManager(World world, TurnManagerInfo info)
 		{
@@ -227,16 +238,10 @@ namespace OpenRA.Mods.Common.Traits
 		public bool HasPlanningLimit => planningLimitTicks > 0;
 
 		/// <summary>Length of the Setup phase in ticks (0 = no setup).</summary>
-		public int SetupLength => setupTicks;
+		public int SetupLength { get; private set; }
 
 		/// <summary>Ticks left in the current phase, for UI (Planning: only when there is a limit).</summary>
 		public int TicksLeftInPhase => Math.Max(0, ticksLeftInPhase);
-
-		/// <summary>
-		/// After the planning time runs out, late players' orders still in transit (issued a few net frames
-		/// earlier, before their clock showed 0) are held for this long before the turn is auto-ended.
-		/// </summary>
-		const int PlanningGraceMilliseconds = 1000;
 
 		/// <summary>Players that must still press End Turn before Execution can start.</summary>
 		public IEnumerable<Player> PlayersToWaitFor => world.Players.Where(p => MustSubmit(p) && !submitted.Contains(p));
@@ -245,20 +250,97 @@ namespace OpenRA.Mods.Common.Traits
 
 		public bool IsDisconnected(Player p) => disconnected.Contains(p);
 
-		public int PlannedOrderCount(Player p) => heldOrders.Count(h => h.Order.Subject.Owner == p);
+		public int PlannedOrderCount(Player p) => EffectivePlannedOrders(p).Count();
 
-		/// <summary>Actor types the player ordered built this turn (production orders), in order.</summary>
-		public IEnumerable<string> PlannedProduction(Player p) => heldOrders
-			.Where(h => h.Order.Subject.Owner == p && h.Order.OrderString == "StartProduction")
-			.Select(h => h.Order.TargetString);
+		/// <summary>
+		/// The player's held orders that will still matter when released. A unit's later non-queued activity order
+		/// (a targeted order such as move or attack, or Stop or Deploy) cancels its earlier activity orders,
+		/// so those are left out. A Deploy or Unload that can't happen is left out itself (the world is paused in Planning,
+		/// so checking now matches the release), and so are production starts that this turn's cancels fully take back.
+		/// Other orders (stance, production, player-level) always count.
+		/// </summary>
+		public IEnumerable<Order> EffectivePlannedOrders(Player p)
+		{
+			var orders = heldOrders.Select(h => h.Order).Where(o => o.Subject.Owner == p && !IsNoOp(o)).ToList();
+			var restartAt = new Dictionary<Actor, int>();
+			for (var i = 0; i < orders.Count; i++)
+				if (IsUnitActivityOrder(orders[i]) && (!orders[i].Queued || orders[i].OrderString == "Sell"))
+					restartAt[orders[i].Subject] = i;
 
-		/// <summary>Items per actor type in the player's held StartProduction orders (ExtraData is the count).</summary>
+			// Production starts that this turn's cancels take back entirely, without touching items already queued,
+			// add nothing, so neither the starts nor the cancels count
+			var undone = orders
+				.Where(o => o.OrderString == "StartProduction" && o.TargetString != null)
+				.Select(o => (o.Subject, o.TargetString))
+				.Distinct()
+				.Where(key =>
+				{
+					var after = SimulateQueue(key.Subject, key.TargetString);
+					var before = SimulateQueue(key.Subject, key.TargetString, applyStarts: false, applyCancels: false);
+					return !after.Any(e => e.Planned) && after.Count == before.Count;
+				})
+				.ToHashSet();
+
+			return orders.Where((o, i) =>
+				(!IsUnitActivityOrder(o) || !restartAt.TryGetValue(o.Subject, out var r) || i >= r)
+				&& !((o.OrderString == "StartProduction" || o.OrderString == "CancelProduction") && undone.Contains((o.Subject, o.TargetString))));
+		}
+
+		/// <summary>A deploy or unload that can't happen now: it returns at release without doing anything.</summary>
+		static bool IsNoOp(Order o)
+		{
+			if (!o.Subject.IsInWorld)
+				return false;
+
+			if (o.OrderString == "GrantConditionOnDeploy")
+				return !o.Subject.TraitsImplementing<GrantConditionOnDeploy>().Any(g => !g.IsTraitDisabled && !g.IsTraitPaused);
+
+			if (o.Queued)
+				return false;
+
+			if (o.OrderString == "DeployTransform")
+				return !o.Subject.TraitsImplementing<Transforms>().Any(t => t.CanDeploy());
+
+			if (o.OrderString == "Unload")
+				return !o.Subject.TraitsImplementing<Cargo>().Any(c => c.CanUnload());
+
+			return false;
+		}
+
+		/// <summary>Targetless orders that replace a unit's current activity (Sell even when queued).</summary>
+		static readonly HashSet<string> TargetlessActivityOrders =
+			["Stop", "ReturnToBase", "DeployTransform", "GrantConditionOnDeploy", "Unload", "Sell", "Detonate"];
+
+		/// <summary>Targeted orders that don't touch the unit's current activity.</summary>
+		static readonly HashSet<string> TargetedNonActivityOrders = ["Disguise", "BeginMinefield", "SetRallyPoint"];
+
+		static bool IsUnitActivityOrder(Order o)
+		{
+			if (!o.Subject.IsInWorld || o.Subject.OccupiesSpace == null
+				|| PlacementOrders.Contains(o.OrderString) || TargetedNonActivityOrders.Contains(o.OrderString))
+				return false;
+
+			return o.Target.Type != TargetType.Invalid || TargetlessActivityOrders.Contains(o.OrderString);
+		}
+
+		/// <summary>
+		/// Items per actor type the player's held StartProduction orders will still have in a queue once this turn's
+		/// held orders resolve (see <see cref="SimulateQueue"/>).
+		/// </summary>
 		public Dictionary<string, int> PlannedProductionCounts(Player p)
 		{
 			var counts = new Dictionary<string, int>();
-			foreach (var (_, order) in heldOrders)
-				if (order.OrderString == "StartProduction" && order.Subject.Owner == p && order.TargetString != null)
-					counts[order.TargetString] = counts.GetValueOrDefault(order.TargetString) + (int)Math.Max(1, order.ExtraData);
+			var keys = heldOrders.Select(h => h.Order)
+				.Where(o => o.OrderString == "StartProduction" && o.Subject.Owner == p && o.TargetString != null)
+				.Select(o => (o.Subject, o.TargetString))
+				.Distinct();
+
+			foreach (var (queueActor, item) in keys)
+			{
+				var planned = SimulateQueue(queueActor, item).Count(e => e.Planned);
+				if (planned > 0)
+					counts[item] = counts.GetValueOrDefault(item) + planned;
+			}
 
 			return counts;
 		}
@@ -268,18 +350,50 @@ namespace OpenRA.Mods.Common.Traits
 		static bool IsPlacementOf(Order order, Player p, string item) =>
 			PlacementOrders.Contains(order.OrderString) && order.Subject.Owner == p && order.TargetString == item;
 
-		/// <summary>
-		/// Ready items of this type in the actor's production queues once this turn's planned cancels resolve.
-		/// A cancel removes the newest item of its type, so it only takes a ready one when no unfinished one is left.
-		/// </summary>
-		public int ReadyAfterPlannedCancels(Actor queueActor, string item)
-		{
-			var queued = queueActor.TraitsImplementing<ProductionQueue>().SelectMany(q => q.AllQueued()).Where(i => i.Item == item).ToList();
-			var cancels = heldOrders
-				.Where(h => h.Order.OrderString == "CancelProduction" && h.Order.Subject == queueActor && h.Order.TargetString == item)
-				.Sum(h => (int)Math.Max(1, h.Order.ExtraData));
+		/// <summary>Ready items of this type in the actor's production queues once this turn's held orders resolve.</summary>
+		/// A planned start can still be refused at release (build limit, cash, lost tech), and then a held cancel takes
+		/// a ready item instead, so count both ways and keep the lower: this feeds CanPlan.
+		public int ReadyAfterPlannedCancels(Actor queueActor, string item) => Math.Min(
+			SimulateQueue(queueActor, item).Count(e => !e.Planned && e.Done),
+			SimulateQueue(queueActor, item, applyStarts: false).Count(e => e.Done));
 
-			return Math.Max(0, Math.Min(queued.Count(i => i.Done), queued.Count - cancels));
+		/// <summary>
+		/// The actor's queue entries of one item type, oldest first, after replaying this turn's held StartProduction
+		/// and CancelProduction orders for it in order, as ProductionQueue resolves them: a start appends (a priority
+		/// start, not queued, goes in right after the item in production), a cancel removes the newest entry.
+		/// Planned = added by a held start. Build limits and cash are not checked, so this is a preview.
+		/// </summary>
+		List<(bool Planned, bool Done)> SimulateQueue(Actor queueActor, string item, bool applyStarts = true, bool applyCancels = true)
+		{
+			var queues = queueActor.TraitsImplementing<ProductionQueue>().ToList();
+			var queue = queues.FirstOrDefault(q => q.AllQueued().Any(i => i.Item == item))
+				?? queues.FirstOrDefault(q => q.BuildableItems().Any(b => b.Name == item));
+			var all = queue?.AllQueued().ToList() ?? [];
+			var entries = all.Where(i => i.Item == item).Select(i => (Planned: false, i.Done)).ToList();
+
+			// Whether the item in production (the queue head) is this type: a priority start goes in after it
+			var headIsItem = all.Count > 0 ? all[0].Item == item : (bool?)null;
+
+			foreach (var (_, order) in heldOrders)
+			{
+				if (order.Subject != queueActor || order.TargetString != item)
+					continue;
+
+				var n = (int)Math.Max(1, order.ExtraData);
+				if (order.OrderString == "StartProduction" && applyStarts)
+				{
+					for (var i = 0; i < n; i++)
+					{
+						headIsItem ??= true;
+						var index = order.Queued || entries.Count == 0 ? entries.Count : headIsItem.Value ? 1 : 0;
+						entries.Insert(index, (true, false));
+					}
+				}
+				else if (order.OrderString == "CancelProduction" && applyCancels)
+					entries.RemoveRange(Math.Max(0, entries.Count - n), Math.Min(n, entries.Count));
+			}
+
+			return entries;
 		}
 
 		/// <summary>
@@ -314,7 +428,14 @@ namespace OpenRA.Mods.Common.Traits
 			planningLimitTicks = planningTime * 1000 / w.Timestep;
 
 			var setupMinutes = Exts.ParseInt32Invariant(w.LobbyInfo.GlobalSettings.OptionOrDefault("setuptime", info.SetupTime.ToStringInvariant()));
-			setupTicks = setupMinutes * 60 * 1000 / w.Timestep;
+			SetupLength = setupMinutes * 60 * 1000 / w.Timestep;
+
+			// Shown from the first frame (the first tick announces it); without Setup, turn 1 planning starts after that tick
+			if (SetupLength > 0)
+			{
+				Phase = TurnPhase.Setup;
+				ticksLeftInPhase = SetupLength;
+			}
 
 			var console = w.WorldActor.TraitOrDefault<ChatCommands>();
 			if (console != null)
@@ -459,12 +580,11 @@ namespace OpenRA.Mods.Common.Traits
 			if (TurnNumber == 0)
 			{
 				// Setup: real-time play with no gate, then turn 1 planning
-				if (setupTicks > 0 && Phase != TurnPhase.Setup)
+				if (SetupLength > 0 && !setupAnnounced)
 				{
-					Phase = TurnPhase.Setup;
-					ticksLeftInPhase = setupTicks;
-					TextNotificationsManager.AddSystemLine(FluentProvider.GetMessage(SetupStartedNotice, "minutes", setupTicks * world.Timestep / 60000));
-					Log.Write("debug", $"[turns] setup: {setupTicks} ticks of real-time play (world tick {world.WorldTick})");
+					setupAnnounced = true;
+					TextNotificationsManager.AddSystemLine(FluentProvider.GetMessage(SetupStartedNotice, "minutes", SetupLength * world.Timestep / 60000));
+					Log.Write("debug", $"[turns] setup: {SetupLength} ticks of real-time play (world tick {world.WorldTick})");
 					return;
 				}
 
@@ -527,11 +647,9 @@ namespace OpenRA.Mods.Common.Traits
 				yield break;
 
 			var lastPoint = new Dictionary<Actor, WPos>();
-			foreach (var (_, order) in heldOrders)
+			foreach (var order in EffectivePlannedOrders(world.LocalPlayer))
 			{
 				var subject = order.Subject;
-				if (subject.Owner != world.LocalPlayer)
-					continue;
 
 				// Planned building placement: outline the footprint
 				if (PlacementOrders.Contains(order.OrderString))
