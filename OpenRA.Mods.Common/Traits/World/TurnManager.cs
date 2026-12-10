@@ -255,22 +255,53 @@ namespace OpenRA.Mods.Common.Traits
 		/// <summary>
 		/// The player's held orders that will still matter when released. A unit's later non-queued activity order
 		/// (a targeted order such as move or attack, or Stop or Deploy) cancels its earlier activity orders,
-		/// so those are left out. Other orders (stance, production, player-level) always count. Deploy and Unload
-		/// only cancel when they can happen: the world is paused in Planning, so checking now matches the release.
+		/// so those are left out. A Deploy or Unload that can't happen is left out itself (the world is paused in Planning,
+		/// so checking now matches the release), and so are production starts that this turn's cancels fully take back.
+		/// Other orders (stance, production, player-level) always count.
 		/// </summary>
 		public IEnumerable<Order> EffectivePlannedOrders(Player p)
 		{
-			var orders = heldOrders.Select(h => h.Order).Where(o => o.Subject.Owner == p).ToList();
+			var orders = heldOrders.Select(h => h.Order).Where(o => o.Subject.Owner == p && !IsNoOp(o)).ToList();
 			var restartAt = new Dictionary<Actor, int>();
 			for (var i = 0; i < orders.Count; i++)
-				if (IsUnitActivityOrder(orders[i]) && !orders[i].Queued)
+				if (IsUnitActivityOrder(orders[i]) && (!orders[i].Queued || orders[i].OrderString == "Sell"))
 					restartAt[orders[i].Subject] = i;
 
-			return orders.Where((o, i) => !IsUnitActivityOrder(o) || !restartAt.TryGetValue(o.Subject, out var r) || i >= r);
+			// Production starts that this turn's cancels take back entirely add nothing, so neither counts
+			var undone = orders
+				.Where(o => o.OrderString == "StartProduction" && o.TargetString != null)
+				.Select(o => (o.Subject, o.TargetString))
+				.Distinct()
+				.Where(key => ProductionAmount(orders, key, "StartProduction") == ProductionAmount(orders, key, "CancelProduction")
+					&& !SimulateQueue(key.Subject, key.TargetString).Any(e => e.Planned))
+				.ToHashSet();
+
+			return orders.Where((o, i) =>
+				(!IsUnitActivityOrder(o) || !restartAt.TryGetValue(o.Subject, out var r) || i >= r)
+				&& !((o.OrderString == "StartProduction" || o.OrderString == "CancelProduction") && undone.Contains((o.Subject, o.TargetString))));
 		}
 
-		/// <summary>Targetless orders that replace a unit's current activity when not queued.</summary>
-		static readonly HashSet<string> TargetlessActivityOrders = ["Stop", "ReturnToBase"];
+		static int ProductionAmount(List<Order> orders, (Actor Subject, string Item) key, string orderString) => orders
+			.Where(o => o.OrderString == orderString && o.Subject == key.Subject && o.TargetString == key.Item)
+			.Sum(o => (int)Math.Max(1, o.ExtraData));
+
+		/// <summary>A non-queued deploy or unload that can't happen now: it returns at release without doing anything.</summary>
+		static bool IsNoOp(Order o)
+		{
+			if (o.Queued || !o.Subject.IsInWorld)
+				return false;
+
+			if (o.OrderString == "DeployTransform")
+				return !o.Subject.TraitsImplementing<Transforms>().Any(t => t.CanDeploy());
+
+			if (o.OrderString == "Unload")
+				return !o.Subject.TraitsImplementing<Cargo>().Any(c => c.CanUnload());
+
+			return false;
+		}
+
+		/// <summary>Targetless orders that replace a unit's current activity (Sell even when queued).</summary>
+		static readonly HashSet<string> TargetlessActivityOrders = ["Stop", "ReturnToBase", "DeployTransform", "Unload", "Sell", "Detonate"];
 
 		/// <summary>Targeted orders that don't touch the unit's current activity.</summary>
 		static readonly HashSet<string> TargetedNonActivityOrders = ["Disguise", "BeginMinefield", "SetRallyPoint"];
@@ -280,13 +311,6 @@ namespace OpenRA.Mods.Common.Traits
 			if (!o.Subject.IsInWorld || o.Subject.OccupiesSpace == null
 				|| PlacementOrders.Contains(o.OrderString) || TargetedNonActivityOrders.Contains(o.OrderString))
 				return false;
-
-			// A non-queued deploy or unload that can't happen now returns without cancelling anything
-			if (o.OrderString == "DeployTransform")
-				return o.Subject.TraitsImplementing<Transforms>().Any(t => t.CanDeploy());
-
-			if (o.OrderString == "Unload")
-				return o.Subject.TraitsImplementing<Cargo>().Any(c => c.CanUnload());
 
 			if (o.OrderString == "GrantConditionOnDeploy")
 				return o.Subject.TraitsImplementing<GrantConditionOnDeploy>().Any(g => !g.IsTraitDisabled && !g.IsTraitPaused);
