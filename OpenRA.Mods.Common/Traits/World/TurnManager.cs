@@ -253,8 +253,8 @@ namespace OpenRA.Mods.Common.Traits
 		/// <summary>
 		/// The player's held orders that will still matter when released. A unit's later non-queued activity order
 		/// (a targeted order such as move or attack, or Stop, Scatter or Deploy) cancels its earlier activity orders,
-		/// so those are left out. Other orders (stance, production, player-level) always count. This is a preview:
-		/// a superseding order that turns out to do nothing at release (Unload with no passengers) is still assumed to cancel.
+		/// so those are left out. Other orders (stance, production, player-level) always count. Deploy and Unload
+		/// only cancel when they can happen: the world is paused in Planning, so checking now matches the release.
 		/// </summary>
 		public IEnumerable<Order> EffectivePlannedOrders(Player p)
 		{
@@ -268,8 +268,7 @@ namespace OpenRA.Mods.Common.Traits
 		}
 
 		/// <summary>Targetless orders that replace a unit's current activity when not queued.</summary>
-		static readonly HashSet<string> TargetlessActivityOrders =
-			["Stop", "Scatter", "DeployTransform", "GrantConditionOnDeploy", "Unload", "ReturnToBase"];
+		static readonly HashSet<string> TargetlessActivityOrders = ["Stop", "Scatter", "GrantConditionOnDeploy", "ReturnToBase"];
 
 		/// <summary>Targeted orders that don't touch the unit's current activity.</summary>
 		static readonly HashSet<string> TargetedNonActivityOrders = ["Disguise", "BeginMinefield", "SetRallyPoint"];
@@ -280,30 +279,34 @@ namespace OpenRA.Mods.Common.Traits
 				|| PlacementOrders.Contains(o.OrderString) || TargetedNonActivityOrders.Contains(o.OrderString))
 				return false;
 
+			// A non-queued deploy or unload that can't happen now returns without cancelling anything
+			if (o.OrderString == "DeployTransform")
+				return o.Subject.TraitsImplementing<Transforms>().Any(t => t.CanDeploy());
+
+			if (o.OrderString == "Unload")
+				return o.Subject.TraitsImplementing<Cargo>().Any(c => c.CanUnload());
+
 			return o.Target.Type != TargetType.Invalid || TargetlessActivityOrders.Contains(o.OrderString);
 		}
 
 		/// <summary>
-		/// Items per actor type the player will have ordered once this turn's held orders resolve: held StartProduction
-		/// counts (ExtraData) minus held CancelProduction counts, without going below zero.
+		/// Items per actor type the player's held StartProduction orders will still have in a queue once this turn's
+		/// held orders resolve (see <see cref="SimulateQueue"/>).
 		/// </summary>
 		public Dictionary<string, int> PlannedProductionCounts(Player p)
 		{
 			var counts = new Dictionary<string, int>();
-			foreach (var (_, order) in heldOrders)
+			var keys = heldOrders.Select(h => h.Order)
+				.Where(o => o.OrderString == "StartProduction" && o.Subject.Owner == p && o.TargetString != null)
+				.Select(o => (o.Subject, o.TargetString))
+				.Distinct();
+
+			foreach (var (queueActor, item) in keys)
 			{
-				if (order.Subject.Owner != p || order.TargetString == null)
-					continue;
-
-				var n = (int)Math.Max(1, order.ExtraData);
-				if (order.OrderString == "StartProduction")
-					counts[order.TargetString] = counts.GetValueOrDefault(order.TargetString) + n;
-				else if (order.OrderString == "CancelProduction" && counts.TryGetValue(order.TargetString, out var c))
-					counts[order.TargetString] = Math.Max(0, c - n);
+				var planned = SimulateQueue(queueActor, item).Count(e => e.Planned);
+				if (planned > 0)
+					counts[item] = counts.GetValueOrDefault(item) + planned;
 			}
-
-			foreach (var item in counts.Where(kv => kv.Value == 0).Select(kv => kv.Key).ToList())
-				counts.Remove(item);
 
 			return counts;
 		}
@@ -313,18 +316,47 @@ namespace OpenRA.Mods.Common.Traits
 		static bool IsPlacementOf(Order order, Player p, string item) =>
 			PlacementOrders.Contains(order.OrderString) && order.Subject.Owner == p && order.TargetString == item;
 
-		/// <summary>
-		/// Ready items of this type in the actor's production queues once this turn's planned cancels resolve.
-		/// A cancel removes the newest item of its type, so it only takes a ready one when no unfinished one is left.
-		/// </summary>
-		public int ReadyAfterPlannedCancels(Actor queueActor, string item)
-		{
-			var queued = queueActor.TraitsImplementing<ProductionQueue>().SelectMany(q => q.AllQueued()).Where(i => i.Item == item).ToList();
-			var cancels = heldOrders
-				.Where(h => h.Order.OrderString == "CancelProduction" && h.Order.Subject == queueActor && h.Order.TargetString == item)
-				.Sum(h => (int)Math.Max(1, h.Order.ExtraData));
+		/// <summary>Ready items of this type in the actor's production queues once this turn's held orders resolve.</summary>
+		public int ReadyAfterPlannedCancels(Actor queueActor, string item) =>
+			SimulateQueue(queueActor, item).Count(e => !e.Planned && e.Done);
 
-			return Math.Max(0, Math.Min(queued.Count(i => i.Done), queued.Count - cancels));
+		/// <summary>
+		/// The actor's queue entries of one item type, oldest first, after replaying this turn's held StartProduction
+		/// and CancelProduction orders for it in order, as ProductionQueue resolves them: a start appends (a priority
+		/// start, not queued, goes in right after the item in production), a cancel removes the newest entry.
+		/// Planned = added by a held start. Build limits and cash are not checked, so this is a preview.
+		/// </summary>
+		List<(bool Planned, bool Done)> SimulateQueue(Actor queueActor, string item)
+		{
+			var queues = queueActor.TraitsImplementing<ProductionQueue>().ToList();
+			var queue = queues.FirstOrDefault(q => q.AllQueued().Any(i => i.Item == item))
+				?? queues.FirstOrDefault(q => q.BuildableItems().Any(b => b.Name == item));
+			var all = queue?.AllQueued().ToList() ?? [];
+			var entries = all.Where(i => i.Item == item).Select(i => (Planned: false, i.Done)).ToList();
+
+			// Whether the item in production (the queue head) is this type: a priority start goes in after it
+			var headIsItem = all.Count > 0 ? all[0].Item == item : (bool?)null;
+
+			foreach (var (_, order) in heldOrders)
+			{
+				if (order.Subject != queueActor || order.TargetString != item)
+					continue;
+
+				var n = (int)Math.Max(1, order.ExtraData);
+				if (order.OrderString == "StartProduction")
+				{
+					for (var i = 0; i < n; i++)
+					{
+						headIsItem ??= true;
+						var index = order.Queued || entries.Count == 0 ? entries.Count : headIsItem.Value ? 1 : 0;
+						entries.Insert(index, (true, false));
+					}
+				}
+				else if (order.OrderString == "CancelProduction")
+					entries.RemoveRange(Math.Max(0, entries.Count - n), Math.Min(n, entries.Count));
+			}
+
+			return entries;
 		}
 
 		/// <summary>
