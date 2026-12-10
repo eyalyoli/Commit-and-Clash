@@ -1,5 +1,5 @@
 ## Metadata
-mod-title = Red Alert
+mod-title = Commit & Clash
 mod-windowtitle = Commit & Clash
 
 ## LogoStripeLoadScreen
