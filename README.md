@@ -36,7 +36,7 @@ Requirements: the [.NET 10 SDK](https://dotnet.microsoft.com/download) (macOS, L
 
 ```sh
 make                                              # build
-./launch-game.sh Game.Mod=ra                      # run Red Alert
+./launch-game.sh Game.Mod=ra                      # run Commit & Clash
 ```
 
 In the lobby, tick **Turn-Based** and set Turn Length, Planning Time and Setup Time. The original Red Alert game files are downloaded or installed by the game's content installer on first launch.
