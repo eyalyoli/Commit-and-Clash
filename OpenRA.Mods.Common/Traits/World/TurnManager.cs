@@ -401,10 +401,10 @@ namespace OpenRA.Mods.Common.Traits
 				if (order.Subject != queueActor || order.TargetString != item)
 					continue;
 
-				var n = (int)Math.Max(1, order.ExtraData);
+				// ProductionQueue starts at least one item but cancels exactly ExtraData
 				if (order.OrderString == "StartProduction" && applyStarts)
 				{
-					for (var i = 0; i < n; i++)
+					for (var i = 0; i < (int)Math.Max(1, order.ExtraData); i++)
 					{
 						headIsItem ??= true;
 						var index = order.Queued || entries.Count == 0 ? entries.Count : headIsItem.Value ? 1 : 0;
@@ -412,7 +412,10 @@ namespace OpenRA.Mods.Common.Traits
 					}
 				}
 				else if (order.OrderString == "CancelProduction" && applyCancels)
-					entries.RemoveRange(Math.Max(0, entries.Count - n), Math.Min(n, entries.Count));
+				{
+					var n = (int)Math.Min(order.ExtraData, (uint)entries.Count);
+					entries.RemoveRange(entries.Count - n, n);
+				}
 				else if (order.OrderString == "PauseProduction" && entries.Count > 0)
 					entries[0] = entries[0] with { Paused = order.ExtraData != 0 };
 			}

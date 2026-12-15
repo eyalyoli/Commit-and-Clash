@@ -450,10 +450,10 @@ namespace OpenRA.Mods.Common.Widgets
 				return true;
 			}
 
-			// Turn mode: a build planned this turn is cancelled outright (a cancel takes the newest entry, which is the planned one)
+			// Turn mode: when the newest entry is a build planned this turn, it is cancelled outright (a cancel takes the newest)
 			var head = preview != null ? preview[0].Item : item;
 			var headPaused = preview != null ? preview[0].Paused : item.Paused;
-			if (CurrentQueue.Info.DisallowPaused || (preview != null && preview.Any(e => e.Planned)) || head == null
+			if (CurrentQueue.Info.DisallowPaused || (preview != null && preview[^1].Planned) || head == null
 				|| headPaused || head.Done || head.TotalCost == head.RemainingCost || !head.Started)
 			{
 				// Instantly cancel items that haven't started, have finished, or if the queue doesn't support pausing
@@ -501,7 +501,10 @@ namespace OpenRA.Mods.Common.Widgets
 			var startCount = modifiers.HasModifier(Modifiers.Shift) ? 5 : 1;
 
 			// PERF: avoid an unnecessary enumeration by casting back to its known type
-			var cancelCount = modifiers.HasModifier(Modifiers.Ctrl) ? ((List<ProductionItem>)CurrentQueue.AllQueued()).Count : startCount;
+			// Turn mode: builds planned this turn are not in the queue yet, so count them too
+			var cancelCount = modifiers.HasModifier(Modifiers.Ctrl)
+				? ((List<ProductionItem>)CurrentQueue.AllQueued()).Count + (PlanningPreview(icon.Name)?.Count(e => e.Planned) ?? 0)
+				: startCount;
 			var item = icon.Queued.FirstOrDefault();
 			var handled = btn == MouseButton.Left ? HandleLeftClick(item, icon, startCount, modifiers)
 				: btn == MouseButton.Right ? HandleRightClick(item, icon, cancelCount)
