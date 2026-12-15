@@ -13,7 +13,8 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 LOGS="$HOME/Library/Application Support/OpenRA/Logs"
 export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH
 
-COMMANDS="spectate;slot_bot Multi0 0 normal;slot_bot Multi1 0 normal"
+# Setup Time off so turn-mode runs reach turns at once (the lobby default is 1 min); extra commands can set it again
+COMMANDS="spectate;slot_bot Multi0 0 normal;slot_bot Multi1 0 normal;option setuptime 0"
 [ -n "$EXTRA" ] && COMMANDS="$COMMANDS;$EXTRA"
 
 START_MARKER=$(mktemp)
