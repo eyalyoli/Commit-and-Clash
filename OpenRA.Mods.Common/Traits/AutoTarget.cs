@@ -337,6 +337,7 @@ namespace OpenRA.Mods.Common.Traits
 			SetStance(self, DefaultStance(self, Info));
 			leashed = IsLeashed(self);
 			leashState = LeashState.Ordered;
+			chaseActivity = null;
 		}
 
 		void IResolveOrder.ResolveOrder(Actor self, Order order)
@@ -346,7 +347,7 @@ namespace OpenRA.Mods.Common.Traits
 				if (Info.EnableStances)
 					SetStance(self, (UnitStance)order.ExtraData);
 			}
-			else if (TurnManager.IsUnitActivityOrder(order))
+			else if (TurnManager.IsUnitActivityOrder(order) || order.OrderString == "Scatter")
 			{
 				// A player order that moves or busies the unit (queued too): its new home is wherever it ends up
 				leashState = LeashState.Ordered;
@@ -400,7 +401,7 @@ namespace OpenRA.Mods.Common.Traits
 				return;
 
 			// Walking home: only fire back at an attacker already in range, so long-range fire doesn't keep stopping it
-			if (returning && !ActiveAttackBases.Any(a => attackerAsTarget.IsInRange(self.CenterPosition, a.GetMaximumRange())))
+			if (returning && !ActiveAttackBases.Any(a => attackerAsTarget.IsInRange(self.CenterPosition, a.GetMaximumRangeVersusTarget(attackerAsTarget))))
 				return;
 
 			// Don't retaliate against own units force-firing on us. It's usually not what the player wanted.
@@ -448,7 +449,10 @@ namespace OpenRA.Mods.Common.Traits
 				// Moved more than any unit drives in one tick: a teleport (e.g. Chronoshift), so its home is where it lands.
 				// Tracked while the trait is disabled too, so re-enabling it doesn't look like a jump.
 				if ((self.CenterPosition - lastPosition).HorizontalLengthSquared > TeleportDistance.LengthSquared)
+				{
 					leashState = LeashState.Ordered;
+					chaseActivity = null;
+				}
 
 				lastPosition = self.CenterPosition;
 			}
@@ -464,7 +468,7 @@ namespace OpenRA.Mods.Common.Traits
 
 			// Leashed: an auto-target chase that has gone too far from home is dropped; the unit then walks back when idle.
 			// Only that chase is cancelled: a player order queued behind it (Shift) still runs.
-			if (chaseActivity != null && self.CurrentActivity == chaseActivity && !IsNearHome(self.CenterPosition))
+			if (HasHome && chaseActivity != null && self.CurrentActivity == chaseActivity && !IsNearHome(self.CenterPosition))
 			{
 				chaseActivity.Cancel(self, true);
 				chaseActivity = null;
@@ -518,7 +522,14 @@ namespace OpenRA.Mods.Common.Traits
 			SetHomeIfIdle(self);
 			var hasHome = HasHome;
 			if (hasHome)
+			{
 				allowMove &= CanChase(self) && IsNearHome(target.CenterPosition);
+
+				// Can't move and can't hit it from here: not a fight (so an idle unit walks home instead of retrying)
+				var capturedTarget = target;
+				if (!allowMove && !ActiveAttackBases.Any(ab => capturedTarget.IsInRange(self.CenterPosition, ab.GetMaximumRangeVersusTarget(capturedTarget))))
+					return false;
+			}
 
 			var lastBefore = LastActivity(self);
 			foreach (var ab in ActiveAttackBases)
