@@ -208,7 +208,8 @@ namespace OpenRA.Mods.Common
 					cell = new[] { a.Location.X, a.Location.Y },
 					idle = a.IsIdle,
 					activity = a.CurrentActivity?.GetType().Name,
-					stance = a.TraitsImplementing<AutoTarget>().FirstOrDefault(t => !t.IsTraitDisabled)?.PredictedStance.ToString()
+					stance = a.TraitsImplementing<AutoTarget>().FirstOrDefault(t => !t.IsTraitDisabled)?.PredictedStance.ToString(),
+					home = a.TraitsImplementing<AutoTarget>().Select(t => t.LeashHome).FirstOrDefault(h => h != null) is CPos h ? new[] { h.X, h.Y } : null
 				})
 				.ToArray();
 

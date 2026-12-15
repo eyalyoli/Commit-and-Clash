@@ -54,6 +54,10 @@ namespace OpenRA.Mods.Common.Traits
 		[Desc("Possible values are HoldFire, ReturnFire, Defend and AttackAnything. Used for human players.")]
 		public readonly UnitStance InitialStance = UnitStance.Defend;
 
+		[Desc("Turn mode: how far a human player's ground unit fights away from where it last stopped on the player's order.",
+			"It only picks targets this close to that point, stops chasing past it, and walks back once the fight is over.")]
+		public readonly WDist TurnLeashRange = WDist.FromCells(6);
+
 		[GrantedConditionReference]
 		[Desc("The condition to grant to self while in the HoldFire stance.")]
 		public readonly string HoldFireCondition = null;
@@ -148,6 +152,14 @@ namespace OpenRA.Mods.Common.Traits
 		[VerifySync]
 		public Actor Aggressor;
 
+		// Turn mode leash: Ordered = no home yet (after a player order or spawn), AtHome = idle at home,
+		// Engaged = fighting on its own, Returning = walking back home.
+		enum LeashState { Ordered, AtHome, Engaged, Returning }
+		bool leashed;
+		LeashState leashState;
+		WPos homePosition;
+		CPos homeCell;
+
 		// NOT SYNCED: do not refer to this anywhere other than UI code
 		public UnitStance PredictedStance;
 		IOverrideAutoTarget[] overrideAutoTarget;
@@ -207,8 +219,71 @@ namespace OpenRA.Mods.Common.Traits
 			return turnBased && mobileCombat && info.InitialStance == UnitStance.Defend ? UnitStance.AttackAnything : info.InitialStance;
 		}
 
+		// Only a human player's ground units in turn mode, where the player can't react during execution
+		static bool IsLeashed(Actor self) =>
+			!self.Owner.IsBot && self.Owner.Playable && self.Info.HasTraitInfo<MobileInfo>() &&
+			(self.World.WorldActor?.TraitOrDefault<TurnManager>()?.Enabled ?? false);
+
+		bool HasHome => leashed && leashState != LeashState.Ordered;
+
+		/// <summary>Turn mode leash: where the unit returns after fighting on its own, if it has one (UI and agent API).</summary>
+		public CPos? LeashHome => HasHome ? homeCell : null;
+
+		bool IsNearHome(WPos pos) => (pos - homePosition).HorizontalLengthSquared <= Info.TurnLeashRange.LengthSquared;
+
+		void SetHomeIfIdle(Actor self)
+		{
+			if (leashed && leashState == LeashState.Ordered && self.IsIdle)
+			{
+				homePosition = self.CenterPosition;
+				homeCell = self.Location;
+				leashState = LeashState.AtHome;
+			}
+		}
+
+		// Called when idle: after a fight, find the next target near home or walk back. Returns true when it walked back.
+		bool TickLeash(Actor self)
+		{
+			SetHomeIfIdle(self);
+			if (!HasHome)
+				return false;
+
+			if (leashState == LeashState.Returning)
+			{
+				// Arrived, or got as close as it can
+				leashState = LeashState.AtHome;
+				return false;
+			}
+
+			if (leashState != LeashState.Engaged)
+				return false;
+
+			// Still near home: take on the next enemy close by. A unit pulled off its chase walks back first.
+			if (IsNearHome(self.CenterPosition))
+			{
+				var target = ScanForTarget(self, AllowMove, Info.AllowTurning && Stance > UnitStance.HoldFire, true);
+				if (target.Type != TargetType.Invalid)
+				{
+					Attack(self, target, AllowMove);
+					return true;
+				}
+			}
+
+			if (self.Location == homeCell)
+			{
+				leashState = LeashState.AtHome;
+				return false;
+			}
+
+			leashState = LeashState.Returning;
+			self.QueueActivity(false, self.Trait<IMove>().MoveTo(homeCell, 0));
+			return true;
+		}
+
 		protected override void Created(Actor self)
 		{
+			leashed = IsLeashed(self);
+
 			// AutoTargetPriority and their Priorities are fixed - so we can safely cache them with ToArray.
 			// IsTraitEnabled can change over time, and so must appear after the ToArray so it gets re-evaluated each time.
 			activeTargetPriorities =
@@ -226,12 +301,22 @@ namespace OpenRA.Mods.Common.Traits
 		void INotifyOwnerChanged.OnOwnerChanged(Actor self, Player oldOwner, Player newOwner)
 		{
 			SetStance(self, DefaultStance(self, Info));
+			leashed = IsLeashed(self);
+			leashState = LeashState.Ordered;
 		}
 
 		void IResolveOrder.ResolveOrder(Actor self, Order order)
 		{
-			if (order.OrderString == "SetUnitStance" && Info.EnableStances)
-				SetStance(self, (UnitStance)order.ExtraData);
+			if (order.OrderString == "SetUnitStance")
+			{
+				if (Info.EnableStances)
+					SetStance(self, (UnitStance)order.ExtraData);
+			}
+			else
+			{
+				// A player order: the unit's new home is wherever it ends up
+				leashState = LeashState.Ordered;
+			}
 		}
 
 		void INotifyDamage.Damaged(Actor self, AttackInfo e)
@@ -284,12 +369,21 @@ namespace OpenRA.Mods.Common.Traits
 
 			Aggressor = attacker;
 
-			Attack(Target.FromActor(Aggressor), AllowMove);
+			// Leashed: fire back from where it stands at an attacker far from home, but don't chase it
+			SetHomeIfIdle(self);
+			var allowMove = AllowMove && (!HasHome || IsNearHome(Aggressor.CenterPosition));
+			Attack(self, Target.FromActor(Aggressor), allowMove);
 		}
 
 		void INotifyIdle.TickIdle(Actor self)
 		{
-			if (IsTraitDisabled || !Info.ScanOnIdle || Stance < UnitStance.Defend)
+			if (IsTraitDisabled)
+				return;
+
+			if (leashed && TickLeash(self))
+				return;
+
+			if (!Info.ScanOnIdle || Stance < UnitStance.Defend)
 				return;
 
 			var allowTurn = Info.AllowTurning && Stance > UnitStance.HoldFire;
@@ -303,6 +397,10 @@ namespace OpenRA.Mods.Common.Traits
 
 			if (nextScanTime > 0)
 				--nextScanTime;
+
+			// Leashed: a chase that has gone too far from home is dropped; the unit then walks back when idle
+			if (leashed && leashState == LeashState.Engaged && !self.IsIdle && !IsNearHome(self.CenterPosition))
+				self.CancelActivity();
 		}
 
 		public Target ScanForTarget(Actor self, bool allowMove, bool allowTurn, bool ignoreScanInterval = false)
@@ -337,11 +435,15 @@ namespace OpenRA.Mods.Common.Traits
 		{
 			var target = ScanForTarget(self, allowMove, allowTurn);
 			if (target.Type != TargetType.Invalid)
-				Attack(target, allowMove);
+				Attack(self, target, allowMove);
 		}
 
-		void Attack(in Target target, bool allowMove)
+		void Attack(Actor self, in Target target, bool allowMove)
 		{
+			SetHomeIfIdle(self);
+			if (HasHome)
+				leashState = LeashState.Engaged;
+
 			foreach (var ab in ActiveAttackBases)
 				ab.AttackTarget(target, AttackSource.AutoTarget, false, allowMove);
 		}
@@ -422,6 +524,10 @@ namespace OpenRA.Mods.Common.Traits
 					owner = target.FrozenActor.Owner;
 				}
 				else
+					continue;
+
+				// Leashed: only targets near home (no limit while carrying out a player order, e.g. attack-move)
+				if (HasHome && !IsNearHome(target.CenterPosition))
 					continue;
 
 				validPriorities.Clear();
