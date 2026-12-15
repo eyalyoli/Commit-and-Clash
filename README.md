@@ -26,7 +26,7 @@ We chose to fill the wait with something different: an old, nostalgic game that'
 - **Host options in the lobby:** turn length (5–30 s), planning time limit (none to 2 min), Setup Time (none to 5 min, default 1 min).
 - **When the planning time runs out**, anyone who hasn't ended their turn is ended automatically, and the orders they planned still run.
 - **Disconnected, defeated and spectating players** never hold up a turn.
-- **Units engage on their own:** units that would start on Defend start on Attack Anything instead, so they fight back while a turn plays out. You can still change a unit's stance.
+- **Units engage on their own:** units that would start on Defend start on Attack Anything instead, like the AI's. Idle units go after nearby enemies, including buildings. Defenses stay on Defend. You can still change a unit's stance.
 - **AI bots** play by the same rules.
 
 Works for local games against the AI, LAN and online multiplayer.

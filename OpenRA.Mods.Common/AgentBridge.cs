@@ -208,7 +208,7 @@ namespace OpenRA.Mods.Common
 					cell = new[] { a.Location.X, a.Location.Y },
 					idle = a.IsIdle,
 					activity = a.CurrentActivity?.GetType().Name,
-					stance = a.TraitOrDefault<AutoTarget>()?.Stance.ToString()
+					stance = a.TraitsImplementing<AutoTarget>().FirstOrDefault(t => !t.IsTraitDisabled)?.Stance.ToString()
 				})
 				.ToArray();
 

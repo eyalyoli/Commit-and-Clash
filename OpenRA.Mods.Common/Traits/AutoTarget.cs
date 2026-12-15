@@ -199,10 +199,11 @@ namespace OpenRA.Mods.Common.Traits
 			if (self.Owner.IsBot || !self.Owner.Playable)
 				return info.InitialStanceAI;
 
-			// Turn mode: the player can't react during execution, so Defend units engage on their own like the AI's.
-			// Other stances (e.g. a Phase Tank's HoldFire to stay cloaked) are kept.
+			// Turn mode: the player can't react during execution, so mobile Defend units engage on their own like the AI's.
+			// Defenses stay on Defend (no shots wasted on structures), as do other stances (e.g. a Phase Tank's HoldFire).
 			var turnBased = self.World.WorldActor?.TraitOrDefault<TurnManager>()?.Enabled ?? false;
-			return turnBased && info.InitialStance == UnitStance.Defend ? UnitStance.AttackAnything : info.InitialStance;
+			var mobile = self.Info.HasTraitInfo<IMoveInfo>();
+			return turnBased && mobile && info.InitialStance == UnitStance.Defend ? UnitStance.AttackAnything : info.InitialStance;
 		}
 
 		protected override void Created(Actor self)
