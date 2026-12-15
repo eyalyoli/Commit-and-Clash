@@ -13,6 +13,7 @@ using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Linq;
+using OpenRA.Activities;
 using OpenRA.Primitives;
 using OpenRA.Traits;
 
@@ -53,6 +54,10 @@ namespace OpenRA.Mods.Common.Traits
 
 		[Desc("Possible values are HoldFire, ReturnFire, Defend and AttackAnything. Used for human players.")]
 		public readonly UnitStance InitialStance = UnitStance.Defend;
+
+		[Desc("Turn mode: how far a human player's ground unit or ship fights away from where it last stopped on the player's order.",
+			"It only picks targets this close to that point, stops chasing past it, and walks back once the fight is over.")]
+		public readonly WDist TurnLeashRange = WDist.FromCells(6);
 
 		[GrantedConditionReference]
 		[Desc("The condition to grant to self while in the HoldFire stance.")]
@@ -148,6 +153,31 @@ namespace OpenRA.Mods.Common.Traits
 		[VerifySync]
 		public Actor Aggressor;
 
+		// Turn mode leash: Ordered = no home yet (after a player order or spawn), AtHome = idle at home,
+		// Engaged = fighting on its own, Returning = walking back home.
+		enum LeashState { Ordered, AtHome, Engaged, Returning }
+
+		// A chase cut off by the leash leaves the unit firing without chasing for this long (5 s at normal speed),
+		// so a target it can only reach by a detour past the leash doesn't keep it walking back and forth
+		const int LeashCooldownTicks = 125;
+
+		static readonly WDist TeleportDistance = WDist.FromCells(2);
+
+		[VerifySync]
+		bool leashed;
+		LeashState leashState;
+		WPos homePosition;
+		[VerifySync]
+		CPos homeCell;
+		[VerifySync]
+		int leashCooldown;
+
+		// The auto-target attack that may move the unit; the leash cuts only this one off
+		Activity chaseActivity;
+
+		// Position last tick, to notice a teleport (e.g. Chronoshift), which gives the unit a new home
+		WPos lastPosition;
+
 		// NOT SYNCED: do not refer to this anywhere other than UI code
 		public UnitStance PredictedStance;
 		IOverrideAutoTarget[] overrideAutoTarget;
@@ -187,15 +217,107 @@ namespace OpenRA.Mods.Common.Traits
 			var self = init.Self;
 			ActiveAttackBases = self.TraitsImplementing<AttackBase>().ToArray().Where(t => !t.IsTraitDisabled);
 
-			Stance = init.GetValue<StanceInit, UnitStance>(self.Owner.IsBot || !self.Owner.Playable ? info.InitialStanceAI : info.InitialStance);
+			Stance = init.GetValue<StanceInit, UnitStance>(DefaultStance(self, info));
 
 			PredictedStance = Stance;
 
 			allowMovement = Info.AllowMovement && self.TraitOrDefault<IMove>() != null;
 		}
 
+		static UnitStance DefaultStance(Actor self, AutoTargetInfo info)
+		{
+			if (self.Owner.IsBot || !self.Owner.Playable)
+				return info.InitialStanceAI;
+
+			// Turn mode: the player can't react during execution, so mobile combat units on Defend engage on their own like the AI's.
+			// Kept on their stance: defenses (no shots wasted on structures), healers and repairers (no AttackAnything
+			// target list, so they would wander off to any damaged ally) and other stances (e.g. a Phase Tank's HoldFire).
+			var turnBased = self.World.WorldActor?.TraitOrDefault<TurnManager>()?.Enabled ?? false;
+			var mobileCombat = self.Info.HasTraitInfo<MobileInfo>() && info.AttackAnythingCondition != null;
+			return turnBased && mobileCombat && info.InitialStance == UnitStance.Defend ? UnitStance.AttackAnything : info.InitialStance;
+		}
+
+		// Only a human player's ground units and ships in turn mode, where the player can't react during execution
+		static bool IsLeashed(Actor self) =>
+			!self.Owner.IsBot && self.Owner.Playable && self.Info.HasTraitInfo<MobileInfo>() &&
+			(self.World.WorldActor?.TraitOrDefault<TurnManager>()?.Enabled ?? false);
+
+		bool HasHome => leashed && leashState != LeashState.Ordered;
+
+		/// <summary>Turn mode leash: where the unit returns after fighting on its own, if it has one (UI and agent API).</summary>
+		public CPos? LeashHome => HasHome ? homeCell : null;
+
+		bool IsNearHome(WPos pos) => (pos - homePosition).HorizontalLengthSquared <= Info.TurnLeashRange.LengthSquared;
+
+		// Whether the unit may move to attack now: leashed units only chase from inside the leash, and not right after a chase was cut off
+		bool CanChase(Actor self) => AllowMove && (!HasHome || (leashCooldown <= 0 && IsNearHome(self.CenterPosition)));
+
+		void SetHomeIfIdle(Actor self)
+		{
+			if (leashed && leashState == LeashState.Ordered && self.IsIdle)
+			{
+				homePosition = self.CenterPosition;
+				homeCell = self.Location;
+				leashState = LeashState.AtHome;
+			}
+		}
+
+		// Called when idle: after a fight, find the next target near home or walk back. Returns true when it walked back.
+		bool TickLeash(Actor self)
+		{
+			chaseActivity = null;
+			SetHomeIfIdle(self);
+			if (!HasHome)
+				return false;
+
+			if (leashState == LeashState.Returning)
+			{
+				// The way home was blocked short of the leash: where it stands becomes its home, so it doesn't sit there unable to fight
+				if (!IsNearHome(self.CenterPosition))
+				{
+					homePosition = self.CenterPosition;
+					homeCell = self.Location;
+				}
+
+				leashState = LeashState.AtHome;
+				return false;
+			}
+
+			if (leashState != LeashState.Engaged)
+				return false;
+
+			// Still near home: take on the next enemy close by, if its stance looks for targets.
+			// A unit pulled off its chase walks back first.
+			if (IsNearHome(self.CenterPosition) && Info.ScanOnIdle && Stance >= UnitStance.Defend)
+			{
+				// Wait for the next scan, so an attack that ends at once doesn't rescan every tick
+				if (nextScanTime > 0)
+					return true;
+
+				var canChase = CanChase(self);
+				var target = ScanForTarget(self, canChase, Info.AllowTurning && Stance > UnitStance.HoldFire);
+
+				// Walks home instead if no attack could be queued
+				if (target.Type != TargetType.Invalid && Attack(self, target, canChase))
+					return true;
+			}
+
+			if (self.Location == homeCell)
+			{
+				leashState = LeashState.AtHome;
+				return false;
+			}
+
+			leashState = LeashState.Returning;
+			self.QueueActivity(false, self.Trait<IMove>().MoveTo(homeCell, 0));
+			return true;
+		}
+
 		protected override void Created(Actor self)
 		{
+			leashed = IsLeashed(self);
+			lastPosition = self.CenterPosition;
+
 			// AutoTargetPriority and their Priorities are fixed - so we can safely cache them with ToArray.
 			// IsTraitEnabled can change over time, and so must appear after the ToArray so it gets re-evaluated each time.
 			activeTargetPriorities =
@@ -212,18 +334,34 @@ namespace OpenRA.Mods.Common.Traits
 
 		void INotifyOwnerChanged.OnOwnerChanged(Actor self, Player oldOwner, Player newOwner)
 		{
-			SetStance(self, self.Owner.IsBot || !self.Owner.Playable ? Info.InitialStanceAI : Info.InitialStance);
+			SetStance(self, DefaultStance(self, Info));
+			leashed = IsLeashed(self);
+			leashState = LeashState.Ordered;
+			chaseActivity = null;
 		}
 
 		void IResolveOrder.ResolveOrder(Actor self, Order order)
 		{
-			if (order.OrderString == "SetUnitStance" && Info.EnableStances)
-				SetStance(self, (UnitStance)order.ExtraData);
+			if (order.OrderString == "SetUnitStance")
+			{
+				if (Info.EnableStances)
+					SetStance(self, (UnitStance)order.ExtraData);
+			}
+			else if (TurnManager.IsUnitActivityOrder(order) || order.OrderString == "Scatter")
+			{
+				// A player order that moves or busies the unit (queued too): its new home is wherever it ends up
+				leashState = LeashState.Ordered;
+			}
 		}
 
 		void INotifyDamage.Damaged(Actor self, AttackInfo e)
 		{
-			if (IsTraitDisabled || !self.IsIdle || Stance < UnitStance.ReturnFire)
+			if (IsTraitDisabled || Stance < UnitStance.ReturnFire)
+				return;
+
+			// A unit walking home after a fight still fires back
+			var returning = leashed && leashState == LeashState.Returning;
+			if (!self.IsIdle && !returning)
 				return;
 
 			// Don't retaliate against healers
@@ -247,13 +385,23 @@ namespace OpenRA.Mods.Common.Traits
 					attacker = passenger.Transport;
 			}
 
-			// Don't fire at an invisible enemy when we can't move to reveal it
-			if (!AllowMove && !attacker.CanBeViewedByPlayer(self.Owner))
-				return;
-
 			// Not a lot we can do about things we can't hurt... although maybe we should automatically run away?
+			// Checked before anything reads the attacker's position: it also rules out attackers without one (e.g. the world actor).
 			var attackerAsTarget = Target.FromActor(attacker);
 			if (!ActiveAttackBases.Any(a => a.HasAnyValidWeapons(attackerAsTarget)))
+				return;
+
+			// Leashed: only chase from inside the leash, never while walking home, and only an attacker near home
+			SetHomeIfIdle(self);
+			var canChase = CanChase(self) && !returning;
+			var canChaseAttacker = canChase && (!HasHome || IsNearHome(attacker.CenterPosition));
+
+			// Don't fire at an invisible enemy when we can't move to reveal it
+			if (!canChaseAttacker && !attacker.CanBeViewedByPlayer(self.Owner))
+				return;
+
+			// Walking home: only fire back at an attacker already in range, so long-range fire doesn't keep stopping it
+			if (returning && !ActiveAttackBases.Any(a => attackerAsTarget.IsInRange(self.CenterPosition, a.GetMaximumRangeVersusTarget(attackerAsTarget))))
 				return;
 
 			// Don't retaliate against own units force-firing on us. It's usually not what the player wanted.
@@ -263,7 +411,7 @@ namespace OpenRA.Mods.Common.Traits
 			// Respect AutoAttack priorities.
 			if (Stance > UnitStance.ReturnFire)
 			{
-				var autoTarget = ScanForTarget(self, AllowMove, true);
+				var autoTarget = ScanForTarget(self, canChase, true);
 
 				if (autoTarget.Type != TargetType.Invalid)
 					attacker = autoTarget.Actor;
@@ -271,25 +419,61 @@ namespace OpenRA.Mods.Common.Traits
 
 			Aggressor = attacker;
 
-			Attack(Target.FromActor(Aggressor), AllowMove);
+			// Null for a target only seen as a fog snapshot: like stock, nothing is attacked
+			if (Aggressor == null)
+				return;
+
+			var allowMove = canChase && (!HasHome || IsNearHome(Aggressor.CenterPosition));
+			Attack(self, Target.FromActor(Aggressor), allowMove);
 		}
 
 		void INotifyIdle.TickIdle(Actor self)
 		{
-			if (IsTraitDisabled || !Info.ScanOnIdle || Stance < UnitStance.Defend)
+			if (IsTraitDisabled)
+				return;
+
+			if (leashed && TickLeash(self))
+				return;
+
+			if (!Info.ScanOnIdle || Stance < UnitStance.Defend)
 				return;
 
 			var allowTurn = Info.AllowTurning && Stance > UnitStance.HoldFire;
-			ScanAndAttack(self, AllowMove, allowTurn);
+			ScanAndAttack(self, CanChase(self), allowTurn);
 		}
 
 		void ITick.Tick(Actor self)
 		{
+			if (leashed)
+			{
+				// Moved more than any unit drives in one tick: a teleport (e.g. Chronoshift), so its home is where it lands.
+				// Tracked while the trait is disabled too, so re-enabling it doesn't look like a jump.
+				if ((self.CenterPosition - lastPosition).HorizontalLengthSquared > TeleportDistance.LengthSquared)
+				{
+					leashState = LeashState.Ordered;
+					chaseActivity = null;
+				}
+
+				lastPosition = self.CenterPosition;
+			}
+
 			if (IsTraitDisabled)
 				return;
 
 			if (nextScanTime > 0)
 				--nextScanTime;
+
+			if (leashCooldown > 0)
+				--leashCooldown;
+
+			// Leashed: an auto-target chase that has gone too far from home is dropped; the unit then walks back when idle.
+			// Only that chase is cancelled: a player order queued behind it (Shift) still runs.
+			if (HasHome && chaseActivity != null && self.CurrentActivity == chaseActivity && !IsNearHome(self.CenterPosition))
+			{
+				chaseActivity.Cancel(self, true);
+				chaseActivity = null;
+				leashCooldown = LeashCooldownTicks;
+			}
 		}
 
 		public Target ScanForTarget(Actor self, bool allowMove, bool allowTurn, bool ignoreScanInterval = false)
@@ -324,13 +508,54 @@ namespace OpenRA.Mods.Common.Traits
 		{
 			var target = ScanForTarget(self, allowMove, allowTurn);
 			if (target.Type != TargetType.Invalid)
-				Attack(target, allowMove);
+				Attack(self, target, allowMove);
 		}
 
-		void Attack(in Target target, bool allowMove)
+		// Returns whether an attack was queued
+		bool Attack(Actor self, in Target target, bool allowMove)
 		{
+			// Before anything reads its position (an invalid target has none)
+			if (target.Type == TargetType.Invalid)
+				return false;
+
+			// Leashed: a target in range but far from home is fired at without chasing
+			SetHomeIfIdle(self);
+			var hasHome = HasHome;
+			if (hasHome)
+			{
+				allowMove &= CanChase(self) && IsNearHome(target.CenterPosition);
+
+				// Can't move and can't hit it from here: not a fight (so an idle unit walks home instead of retrying)
+				var capturedTarget = target;
+				if (!allowMove && !ActiveAttackBases.Any(ab => capturedTarget.IsInRange(self.CenterPosition, ab.GetMaximumRangeVersusTarget(capturedTarget))))
+					return false;
+			}
+
+			var lastBefore = LastActivity(self);
 			foreach (var ab in ActiveAttackBases)
 				ab.AttackTarget(target, AttackSource.AutoTarget, false, allowMove);
+
+			// Only an attack that was actually queued counts as a fight
+			var queued = LastActivity(self);
+			if (queued == null || queued == lastBefore)
+				return false;
+
+			if (hasHome)
+			{
+				leashState = LeashState.Engaged;
+				chaseActivity = allowMove ? queued : null;
+			}
+
+			return true;
+		}
+
+		static Activity LastActivity(Actor self)
+		{
+			var a = self.CurrentActivity;
+			while (a?.NextActivity != null)
+				a = a.NextActivity;
+
+			return a;
 		}
 
 		public bool HasValidTargetPriority(Actor self, Player owner, BitSet<TargetableType> targetTypes)
@@ -409,6 +634,11 @@ namespace OpenRA.Mods.Common.Traits
 					owner = target.FrozenActor.Owner;
 				}
 				else
+					continue;
+
+				// Leashed: only chase targets near home. Targets in range need no move and are always fine
+				// (no limit while carrying out a player order, e.g. attack-move)
+				if (HasHome && allowMove && !IsNearHome(target.CenterPosition) && !target.IsInRange(self.CenterPosition, ab.GetMaximumRange()))
 					continue;
 
 				validPriorities.Clear();
