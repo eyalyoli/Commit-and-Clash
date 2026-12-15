@@ -11,7 +11,7 @@
 | 4 | **Bots follow the same rules.** They plan during Planning, their orders are held like everyone's, they auto-submit, and they can't act during Execution. |
 | 5 | Lobby options (host decides): Turn-based on/off (default off) · Turn length 5/10/15/20/30s (default 10) · Planning time limit None/30/60/90/120s (default None). When the limit expires, everyone is auto-submitted. |
 | 6 | Players who disconnect, are defeated or are spectating never block a turn. |
-| 7 | **Setup Time** (host option, None/1/2/3/5 min, default None): the game starts as normal real-time play for that long, then switches to turns. Every player is told the length at game start, sees a countdown, and gets warnings at 30s and 10s. |
+| 7 | **Setup Time** (host option, None/1/2/3/5 min, default 1 min): the game starts as normal real-time play for that long, then switches to turns. Every player is told the length at game start, sees a countdown, and gets warnings at 30s and 10s. |
 
 ## Why it fits the engine (verified)
 | # | Fact | Where |
