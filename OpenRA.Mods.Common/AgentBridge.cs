@@ -207,7 +207,8 @@ namespace OpenRA.Mods.Common
 					owner = a.Owner.ResolvedPlayerName,
 					cell = new[] { a.Location.X, a.Location.Y },
 					idle = a.IsIdle,
-					activity = a.CurrentActivity?.GetType().Name
+					activity = a.CurrentActivity?.GetType().Name,
+					stance = a.TraitOrDefault<AutoTarget>()?.Stance.ToString()
 				})
 				.ToArray();
 

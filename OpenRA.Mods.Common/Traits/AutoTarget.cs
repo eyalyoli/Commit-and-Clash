@@ -187,11 +187,22 @@ namespace OpenRA.Mods.Common.Traits
 			var self = init.Self;
 			ActiveAttackBases = self.TraitsImplementing<AttackBase>().ToArray().Where(t => !t.IsTraitDisabled);
 
-			Stance = init.GetValue<StanceInit, UnitStance>(self.Owner.IsBot || !self.Owner.Playable ? info.InitialStanceAI : info.InitialStance);
+			Stance = init.GetValue<StanceInit, UnitStance>(DefaultStance(self, info));
 
 			PredictedStance = Stance;
 
 			allowMovement = Info.AllowMovement && self.TraitOrDefault<IMove>() != null;
+		}
+
+		static UnitStance DefaultStance(Actor self, AutoTargetInfo info)
+		{
+			if (self.Owner.IsBot || !self.Owner.Playable)
+				return info.InitialStanceAI;
+
+			// Turn mode: the player can't react during execution, so Defend units engage on their own like the AI's.
+			// Other stances (e.g. a Phase Tank's HoldFire to stay cloaked) are kept.
+			var turnBased = self.World.WorldActor?.TraitOrDefault<TurnManager>()?.Enabled ?? false;
+			return turnBased && info.InitialStance == UnitStance.Defend ? UnitStance.AttackAnything : info.InitialStance;
 		}
 
 		protected override void Created(Actor self)
@@ -212,7 +223,7 @@ namespace OpenRA.Mods.Common.Traits
 
 		void INotifyOwnerChanged.OnOwnerChanged(Actor self, Player oldOwner, Player newOwner)
 		{
-			SetStance(self, self.Owner.IsBot || !self.Owner.Playable ? Info.InitialStanceAI : Info.InitialStance);
+			SetStance(self, DefaultStance(self, Info));
 		}
 
 		void IResolveOrder.ResolveOrder(Actor self, Order order)
