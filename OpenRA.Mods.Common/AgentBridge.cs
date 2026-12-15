@@ -140,6 +140,8 @@ namespace OpenRA.Mods.Common
 
 		sealed record ScreenshotResult(string Path);
 
+		static AutoTarget ActiveAutoTarget(Actor a) => a.TraitsImplementing<AutoTarget>().FirstOrDefault(t => !t.IsTraitDisabled);
+
 		static void WaitForFile(string path)
 		{
 			var lastSize = -1L;
@@ -208,8 +210,8 @@ namespace OpenRA.Mods.Common
 					cell = new[] { a.Location.X, a.Location.Y },
 					idle = a.IsIdle,
 					activity = a.CurrentActivity?.GetType().Name,
-					stance = a.TraitsImplementing<AutoTarget>().FirstOrDefault(t => !t.IsTraitDisabled)?.PredictedStance.ToString(),
-					home = a.TraitsImplementing<AutoTarget>().Select(t => t.LeashHome).FirstOrDefault(h => h != null) is CPos h ? new[] { h.X, h.Y } : null
+					stance = ActiveAutoTarget(a)?.PredictedStance.ToString(),
+					home = ActiveAutoTarget(a)?.LeashHome is CPos home ? new[] { home.X, home.Y } : null
 				})
 				.ToArray();
 

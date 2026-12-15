@@ -54,7 +54,7 @@ namespace OpenRA.Mods.Common.Traits
 		[Desc("Possible values are HoldFire, ReturnFire, Defend and AttackAnything. Used for human players.")]
 		public readonly UnitStance InitialStance = UnitStance.Defend;
 
-		[Desc("Turn mode: how far a human player's ground unit fights away from where it last stopped on the player's order.",
+		[Desc("Turn mode: how far a human player's ground unit or ship fights away from where it last stopped on the player's order.",
 			"It only picks targets this close to that point, stops chasing past it, and walks back once the fight is over.")]
 		public readonly WDist TurnLeashRange = WDist.FromCells(6);
 
@@ -160,6 +160,8 @@ namespace OpenRA.Mods.Common.Traits
 		// so a target it can only reach by a detour past the leash doesn't keep it walking back and forth
 		const int LeashCooldownTicks = 125;
 
+		static readonly WDist TeleportDistance = WDist.FromCells(2);
+
 		[VerifySync]
 		bool leashed;
 		LeashState leashState;
@@ -170,6 +172,9 @@ namespace OpenRA.Mods.Common.Traits
 		bool chasing;
 		[VerifySync]
 		int leashCooldown;
+
+		// Position last tick, to notice a teleport (e.g. Chronoshift), which gives the unit a new home
+		WPos lastPosition;
 
 		// NOT SYNCED: do not refer to this anywhere other than UI code
 		public UnitStance PredictedStance;
@@ -230,7 +235,7 @@ namespace OpenRA.Mods.Common.Traits
 			return turnBased && mobileCombat && info.InitialStance == UnitStance.Defend ? UnitStance.AttackAnything : info.InitialStance;
 		}
 
-		// Only a human player's ground units in turn mode, where the player can't react during execution
+		// Only a human player's ground units and ships in turn mode, where the player can't react during execution
 		static bool IsLeashed(Actor self) =>
 			!self.Owner.IsBot && self.Owner.Playable && self.Info.HasTraitInfo<MobileInfo>() &&
 			(self.World.WorldActor?.TraitOrDefault<TurnManager>()?.Enabled ?? false);
@@ -409,7 +414,9 @@ namespace OpenRA.Mods.Common.Traits
 			}
 
 			Aggressor = attacker;
-			allowMove = canChase && (!HasHome || IsNearHome(Aggressor.CenterPosition));
+
+			// Aggressor is null for a target only seen as a fog snapshot, which is then not attacked (stock behaviour)
+			allowMove = canChase && (!HasHome || (Aggressor != null && IsNearHome(Aggressor.CenterPosition)));
 			Attack(self, Target.FromActor(Aggressor), allowMove);
 		}
 
@@ -438,6 +445,12 @@ namespace OpenRA.Mods.Common.Traits
 
 			if (leashCooldown > 0)
 				--leashCooldown;
+
+			// Moved more than any unit drives in one tick without its own order: a teleport, so its home is where it lands
+			if (leashed && (self.CenterPosition - lastPosition).HorizontalLengthSquared > TeleportDistance.LengthSquared)
+				leashState = LeashState.Ordered;
+
+			lastPosition = self.CenterPosition;
 
 			// Leashed: a chase that has gone too far from home is dropped; the unit then walks back when idle
 			if (leashed && leashState == LeashState.Engaged && chasing && !self.IsIdle && !IsNearHome(self.CenterPosition))
@@ -488,8 +501,9 @@ namespace OpenRA.Mods.Common.Traits
 			SetHomeIfIdle(self);
 			if (HasHome)
 			{
+				// A target in range but far from home is fired at without chasing
 				leashState = LeashState.Engaged;
-				allowMove &= CanChase(self);
+				allowMove &= CanChase(self) && IsNearHome(target.CenterPosition);
 			}
 
 			chasing = allowMove;
@@ -577,7 +591,7 @@ namespace OpenRA.Mods.Common.Traits
 
 				// Leashed: only chase targets near home. Targets in range need no move and are always fine
 				// (no limit while carrying out a player order, e.g. attack-move)
-				if (HasHome && allowMove && !IsNearHome(target.CenterPosition))
+				if (HasHome && allowMove && !IsNearHome(target.CenterPosition) && !target.IsInRange(self.CenterPosition, ab.GetMaximumRange()))
 					continue;
 
 				validPriorities.Clear();
