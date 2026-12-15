@@ -436,6 +436,14 @@ namespace OpenRA.Mods.Common.Widgets
 					return false;
 			}
 
+			// Turn mode: right-click undoes a planned placement instead of cancelling the ready item
+			if (item != null && item.Done && PlannedPlacements(icon.Name) > 0)
+			{
+				Game.Sound.PlayNotification(World.Map.Rules, World.LocalPlayer, "Sounds", ClickSound, null);
+				World.IssueOrder(new Order(TurnManager.UnplanPlacementOrder, CurrentQueue.Actor.Owner.PlayerActor, false) { TargetString = icon.Name });
+				return true;
+			}
+
 			// Turn mode: decide from the queue as this turn's held orders leave it, which includes builds planned this turn
 			var preview = PlanningPreview(icon.Name);
 			if (preview != null ? preview.Count == 0 : item == null)
@@ -443,17 +451,19 @@ namespace OpenRA.Mods.Common.Widgets
 
 			Game.Sound.PlayNotification(World.Map.Rules, World.LocalPlayer, "Sounds", ClickSound, null);
 
-			// Turn mode: right-click undoes a planned placement instead of cancelling the ready item
-			if (item != null && item.Done && PlannedPlacements(icon.Name) > 0)
-			{
-				World.IssueOrder(new Order(TurnManager.UnplanPlacementOrder, CurrentQueue.Actor.Owner.PlayerActor, false) { TargetString = icon.Name });
-				return true;
-			}
+			// Turn mode: when the newest entries are builds planned this turn, only those are cancelled (a cancel takes the
+			// newest), even with Shift or Ctrl, so a real item behind them is never cancelled by the same click
+			var trailingPlanned = 0;
+			if (preview != null)
+				while (trailingPlanned < preview.Count && preview[preview.Count - 1 - trailingPlanned].Planned)
+					trailingPlanned++;
 
-			// Turn mode: when the newest entry is a build planned this turn, it is cancelled outright (a cancel takes the newest)
+			if (trailingPlanned > 0)
+				handleCount = Math.Min(handleCount, trailingPlanned);
+
 			var head = preview != null ? preview[0].Item : item;
 			var headPaused = preview != null ? preview[0].Paused : item.Paused;
-			if (CurrentQueue.Info.DisallowPaused || (preview != null && preview[^1].Planned) || head == null
+			if (CurrentQueue.Info.DisallowPaused || trailingPlanned > 0 || head == null
 				|| headPaused || head.Done || head.TotalCost == head.RemainingCost || !head.Started)
 			{
 				// Instantly cancel items that haven't started, have finished, or if the queue doesn't support pausing

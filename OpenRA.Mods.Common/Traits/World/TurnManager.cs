@@ -401,10 +401,10 @@ namespace OpenRA.Mods.Common.Traits
 				if (order.Subject != queueActor || order.TargetString != item)
 					continue;
 
-				// ProductionQueue starts at least one item but cancels exactly ExtraData
+				// ProductionQueue starts and cancels exactly ExtraData items (starts are further capped by limits, not modelled)
 				if (order.OrderString == "StartProduction" && applyStarts)
 				{
-					for (var i = 0; i < (int)Math.Max(1, order.ExtraData); i++)
+					for (var i = 0; i < order.ExtraData; i++)
 					{
 						headIsItem ??= true;
 						var index = order.Queued || entries.Count == 0 ? entries.Count : headIsItem.Value ? 1 : 0;
