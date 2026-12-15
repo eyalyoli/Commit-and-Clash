@@ -331,7 +331,7 @@ namespace OpenRA.Mods.Common.Traits
 		/// <summary>Targeted orders that don't touch the unit's current activity.</summary>
 		static readonly HashSet<string> TargetedNonActivityOrders = ["Disguise", "BeginMinefield", "SetRallyPoint"];
 
-		static bool IsUnitActivityOrder(Order o)
+		internal static bool IsUnitActivityOrder(Order o)
 		{
 			if (!o.Subject.IsInWorld || o.Subject.OccupiesSpace == null
 				|| PlacementOrders.Contains(o.OrderString) || TargetedNonActivityOrders.Contains(o.OrderString))
