@@ -155,10 +155,21 @@ namespace OpenRA.Mods.Common.Traits
 		// Turn mode leash: Ordered = no home yet (after a player order or spawn), AtHome = idle at home,
 		// Engaged = fighting on its own, Returning = walking back home.
 		enum LeashState { Ordered, AtHome, Engaged, Returning }
+
+		// A chase cut off by the leash leaves the unit firing without chasing for this long (5 s at normal speed),
+		// so a target it can only reach by a detour past the leash doesn't keep it walking back and forth
+		const int LeashCooldownTicks = 125;
+
+		[VerifySync]
 		bool leashed;
 		LeashState leashState;
 		WPos homePosition;
+		[VerifySync]
 		CPos homeCell;
+		[VerifySync]
+		bool chasing;
+		[VerifySync]
+		int leashCooldown;
 
 		// NOT SYNCED: do not refer to this anywhere other than UI code
 		public UnitStance PredictedStance;
@@ -215,7 +226,7 @@ namespace OpenRA.Mods.Common.Traits
 			// Kept on their stance: defenses (no shots wasted on structures), healers and repairers (no AttackAnything
 			// target list, so they would wander off to any damaged ally) and other stances (e.g. a Phase Tank's HoldFire).
 			var turnBased = self.World.WorldActor?.TraitOrDefault<TurnManager>()?.Enabled ?? false;
-			var mobileCombat = self.Info.HasTraitInfo<IMoveInfo>() && info.AttackAnythingCondition != null;
+			var mobileCombat = self.Info.HasTraitInfo<MobileInfo>() && info.AttackAnythingCondition != null;
 			return turnBased && mobileCombat && info.InitialStance == UnitStance.Defend ? UnitStance.AttackAnything : info.InitialStance;
 		}
 
@@ -258,10 +269,15 @@ namespace OpenRA.Mods.Common.Traits
 			if (leashState != LeashState.Engaged)
 				return false;
 
-			// Still near home: take on the next enemy close by. A unit pulled off its chase walks back first.
-			if (IsNearHome(self.CenterPosition))
+			// Still near home: take on the next enemy close by, if its stance looks for targets.
+			// A unit pulled off its chase walks back first.
+			if (IsNearHome(self.CenterPosition) && Info.ScanOnIdle && Stance >= UnitStance.Defend)
 			{
-				var target = ScanForTarget(self, AllowMove, Info.AllowTurning && Stance > UnitStance.HoldFire, true);
+				// Wait for the next scan, so an attack that ends at once doesn't rescan every tick
+				if (nextScanTime > 0)
+					return true;
+
+				var target = ScanForTarget(self, AllowMove, Info.AllowTurning && Stance > UnitStance.HoldFire);
 				if (target.Type != TargetType.Invalid)
 				{
 					Attack(self, target, AllowMove);
@@ -321,7 +337,11 @@ namespace OpenRA.Mods.Common.Traits
 
 		void INotifyDamage.Damaged(Actor self, AttackInfo e)
 		{
-			if (IsTraitDisabled || !self.IsIdle || Stance < UnitStance.ReturnFire)
+			if (IsTraitDisabled || Stance < UnitStance.ReturnFire)
+				return;
+
+			// A unit walking home after a fight still fires back
+			if (!self.IsIdle && !(leashed && leashState == LeashState.Returning))
 				return;
 
 			// Don't retaliate against healers
@@ -398,9 +418,16 @@ namespace OpenRA.Mods.Common.Traits
 			if (nextScanTime > 0)
 				--nextScanTime;
 
+			if (leashCooldown > 0)
+				--leashCooldown;
+
 			// Leashed: a chase that has gone too far from home is dropped; the unit then walks back when idle
-			if (leashed && leashState == LeashState.Engaged && !self.IsIdle && !IsNearHome(self.CenterPosition))
+			if (leashed && leashState == LeashState.Engaged && chasing && !self.IsIdle && !IsNearHome(self.CenterPosition))
+			{
+				chasing = false;
+				leashCooldown = LeashCooldownTicks;
 				self.CancelActivity();
+			}
 		}
 
 		public Target ScanForTarget(Actor self, bool allowMove, bool allowTurn, bool ignoreScanInterval = false)
@@ -442,8 +469,13 @@ namespace OpenRA.Mods.Common.Traits
 		{
 			SetHomeIfIdle(self);
 			if (HasHome)
+			{
+				// Only chase from inside the leash, and not right after a chase was cut off
 				leashState = LeashState.Engaged;
+				allowMove &= leashCooldown <= 0 && IsNearHome(self.CenterPosition);
+			}
 
+			chasing = allowMove;
 			foreach (var ab in ActiveAttackBases)
 				ab.AttackTarget(target, AttackSource.AutoTarget, false, allowMove);
 		}
