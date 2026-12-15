@@ -242,6 +242,9 @@ namespace OpenRA.Mods.Common.Traits
 
 		bool IsNearHome(WPos pos) => (pos - homePosition).HorizontalLengthSquared <= Info.TurnLeashRange.LengthSquared;
 
+		// Whether the unit may move to attack now: leashed units only chase from inside the leash, and not right after a chase was cut off
+		bool CanChase(Actor self) => AllowMove && (!HasHome || (leashCooldown <= 0 && IsNearHome(self.CenterPosition)));
+
 		void SetHomeIfIdle(Actor self)
 		{
 			if (leashed && leashState == LeashState.Ordered && self.IsIdle)
@@ -255,13 +258,20 @@ namespace OpenRA.Mods.Common.Traits
 		// Called when idle: after a fight, find the next target near home or walk back. Returns true when it walked back.
 		bool TickLeash(Actor self)
 		{
+			chasing = false;
 			SetHomeIfIdle(self);
 			if (!HasHome)
 				return false;
 
 			if (leashState == LeashState.Returning)
 			{
-				// Arrived, or got as close as it can
+				// The way home was blocked short of the leash: where it stands becomes its home, so it doesn't sit there unable to fight
+				if (!IsNearHome(self.CenterPosition))
+				{
+					homePosition = self.CenterPosition;
+					homeCell = self.Location;
+				}
+
 				leashState = LeashState.AtHome;
 				return false;
 			}
@@ -277,10 +287,11 @@ namespace OpenRA.Mods.Common.Traits
 				if (nextScanTime > 0)
 					return true;
 
-				var target = ScanForTarget(self, AllowMove, Info.AllowTurning && Stance > UnitStance.HoldFire);
+				var canChase = CanChase(self);
+				var target = ScanForTarget(self, canChase, Info.AllowTurning && Stance > UnitStance.HoldFire);
 				if (target.Type != TargetType.Invalid)
 				{
-					Attack(self, target, AllowMove);
+					Attack(self, target, canChase);
 					return true;
 				}
 			}
@@ -365,13 +376,23 @@ namespace OpenRA.Mods.Common.Traits
 					attacker = passenger.Transport;
 			}
 
+			// Leashed: fire back from where it stands at an attacker far from home, but don't chase it
+			SetHomeIfIdle(self);
+			var canChase = CanChase(self);
+			var allowMove = canChase && (!HasHome || IsNearHome(attacker.CenterPosition));
+
 			// Don't fire at an invisible enemy when we can't move to reveal it
-			if (!AllowMove && !attacker.CanBeViewedByPlayer(self.Owner))
+			if (!allowMove && !attacker.CanBeViewedByPlayer(self.Owner))
 				return;
 
 			// Not a lot we can do about things we can't hurt... although maybe we should automatically run away?
 			var attackerAsTarget = Target.FromActor(attacker);
 			if (!ActiveAttackBases.Any(a => a.HasAnyValidWeapons(attackerAsTarget)))
+				return;
+
+			// Walking home: only fire back at an attacker already in range, so long-range fire doesn't keep stopping it
+			if (leashed && leashState == LeashState.Returning &&
+				!ActiveAttackBases.Any(a => attackerAsTarget.IsInRange(self.CenterPosition, a.GetMaximumRange())))
 				return;
 
 			// Don't retaliate against own units force-firing on us. It's usually not what the player wanted.
@@ -381,17 +402,14 @@ namespace OpenRA.Mods.Common.Traits
 			// Respect AutoAttack priorities.
 			if (Stance > UnitStance.ReturnFire)
 			{
-				var autoTarget = ScanForTarget(self, AllowMove, true);
+				var autoTarget = ScanForTarget(self, canChase, true);
 
 				if (autoTarget.Type != TargetType.Invalid)
 					attacker = autoTarget.Actor;
 			}
 
 			Aggressor = attacker;
-
-			// Leashed: fire back from where it stands at an attacker far from home, but don't chase it
-			SetHomeIfIdle(self);
-			var allowMove = AllowMove && (!HasHome || IsNearHome(Aggressor.CenterPosition));
+			allowMove = canChase && (!HasHome || IsNearHome(Aggressor.CenterPosition));
 			Attack(self, Target.FromActor(Aggressor), allowMove);
 		}
 
@@ -407,7 +425,7 @@ namespace OpenRA.Mods.Common.Traits
 				return;
 
 			var allowTurn = Info.AllowTurning && Stance > UnitStance.HoldFire;
-			ScanAndAttack(self, AllowMove, allowTurn);
+			ScanAndAttack(self, CanChase(self), allowTurn);
 		}
 
 		void ITick.Tick(Actor self)
@@ -470,9 +488,8 @@ namespace OpenRA.Mods.Common.Traits
 			SetHomeIfIdle(self);
 			if (HasHome)
 			{
-				// Only chase from inside the leash, and not right after a chase was cut off
 				leashState = LeashState.Engaged;
-				allowMove &= leashCooldown <= 0 && IsNearHome(self.CenterPosition);
+				allowMove &= CanChase(self);
 			}
 
 			chasing = allowMove;
@@ -558,8 +575,9 @@ namespace OpenRA.Mods.Common.Traits
 				else
 					continue;
 
-				// Leashed: only targets near home (no limit while carrying out a player order, e.g. attack-move)
-				if (HasHome && !IsNearHome(target.CenterPosition))
+				// Leashed: only chase targets near home. Targets in range need no move and are always fine
+				// (no limit while carrying out a player order, e.g. attack-move)
+				if (HasHome && allowMove && !IsNearHome(target.CenterPosition))
 					continue;
 
 				validPriorities.Clear();
