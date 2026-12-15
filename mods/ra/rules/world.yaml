@@ -223,6 +223,7 @@ World:
 		BuildRadiusCheckboxDisplayOrder: 5
 	TurnManager:
 		CheckboxDisplayOrder: 0
+		SetupTime: 1
 	MapOptions:
 		ShortGameCheckboxDisplayOrder: 2
 		TechLevelDropdownDisplayOrder: 2

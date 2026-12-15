@@ -23,7 +23,7 @@ We chose to fill the wait with something different: an old, nostalgic game that'
 | 3 | **End Turn** | When every player has ended their turn, all orders are applied at once |
 | 4 | **Execution** | The game runs for a few seconds. Input is locked; watch your plan play out |
 
-- **Host options in the lobby:** turn length (5–30 s), planning time limit (none to 2 min), Setup Time (none to 5 min).
+- **Host options in the lobby:** turn length (5–30 s), planning time limit (none to 2 min), Setup Time (none to 5 min, default 1 min).
 - **When the planning time runs out**, anyone who hasn't ended their turn is ended automatically, and the orders they planned still run.
 - **Disconnected, defeated and spectating players** never hold up a turn.
 - **AI bots** play by the same rules.

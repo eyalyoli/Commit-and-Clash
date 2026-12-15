@@ -89,6 +89,9 @@ namespace OpenRA.Mods.Common.Widgets
 
 		public readonly Color PlannedTextColor = Color.Cyan;
 
+		[FluentReference]
+		public string CancelledText = "";
+
 		public readonly string InfiniteSymbol = "\u221E";
 
 		public int DisplayedIconCount { get; private set; }
@@ -192,6 +195,9 @@ namespace OpenRA.Mods.Common.Widgets
 			readyOffset = iconOffset - overlayFont.Measure(ReadyText).ToVector2() / 2;
 			if (!string.IsNullOrEmpty(PlannedText))
 				PlannedText = FluentProvider.GetMessage(PlannedText);
+
+			if (!string.IsNullOrEmpty(CancelledText))
+				CancelledText = FluentProvider.GetMessage(CancelledText);
 
 			if (ChromeMetrics.TryGet("InfiniteOffset", out infiniteOffset))
 				infiniteOffset += QueuedOffset;
@@ -333,6 +339,18 @@ namespace OpenRA.Mods.Common.Widgets
 				: 0;
 		}
 
+		/// <summary>
+		/// Turn-mode planning: this type's entries in the current queue as they will be once the local player's held
+		/// orders resolve, so the icon and clicks reflect them now. Null outside planning.
+		/// </summary>
+		List<PlannedQueueEntry> PlanningPreview(string name)
+		{
+			var turnManager = World.WorldActor.TraitOrDefault<TurnManager>();
+			return turnManager != null && turnManager.Enabled && turnManager.Phase == TurnPhase.Planning && World.LocalPlayer != null
+				? turnManager.PreviewQueue(CurrentQueue.Actor, name)
+				: null;
+		}
+
 		/// <summary>Ready items of this type; in turn-mode planning, those left after the planned cancels.</summary>
 		int ReadyCount(string name)
 		{
@@ -345,7 +363,9 @@ namespace OpenRA.Mods.Common.Widgets
 		bool HandleLeftClick(ProductionItem item, ProductionIcon icon, int handleCount, Modifiers modifiers)
 		{
 			// Turn mode: a ready item that is already placed for this turn can't be picked up again
-			if (item != null && item.Done && PlannedPlacements(icon.Name) >= ReadyCount(icon.Name))
+			// (when every ready item is cancelled this turn instead, the click starts a new build)
+			var readyCount = item != null && item.Done ? ReadyCount(icon.Name) : 0;
+			if (readyCount > 0 && PlannedPlacements(icon.Name) >= readyCount)
 				return false;
 
 			if (PickUpCompletedBuildingIcon(item))
@@ -354,7 +374,9 @@ namespace OpenRA.Mods.Common.Widgets
 				return true;
 			}
 
-			if (item != null && item.Paused)
+			// Turn mode: a pause planned this turn counts, so the next click resumes it rather than adding a build
+			var preview = PlanningPreview(icon.Name);
+			if (preview != null ? preview.Count > 0 && preview[0].Paused : item != null && item.Paused)
 			{
 				// Resume a paused item
 				Game.Sound.PlayNotification(World.Map.Rules, World.LocalPlayer, "Sounds", ClickSound, null);
@@ -414,19 +436,35 @@ namespace OpenRA.Mods.Common.Widgets
 					return false;
 			}
 
-			if (item == null)
-				return false;
-
-			Game.Sound.PlayNotification(World.Map.Rules, World.LocalPlayer, "Sounds", ClickSound, null);
-
 			// Turn mode: right-click undoes a planned placement instead of cancelling the ready item
-			if (item.Done && PlannedPlacements(icon.Name) > 0)
+			if (item != null && item.Done && PlannedPlacements(icon.Name) > 0)
 			{
+				Game.Sound.PlayNotification(World.Map.Rules, World.LocalPlayer, "Sounds", ClickSound, null);
 				World.IssueOrder(new Order(TurnManager.UnplanPlacementOrder, CurrentQueue.Actor.Owner.PlayerActor, false) { TargetString = icon.Name });
 				return true;
 			}
 
-			if (CurrentQueue.Info.DisallowPaused || item.Paused || item.Done || item.TotalCost == item.RemainingCost || !item.Started)
+			// Turn mode: decide from the queue as this turn's held orders leave it, which includes builds planned this turn
+			var preview = PlanningPreview(icon.Name);
+			if (preview != null ? preview.Count == 0 : item == null)
+				return false;
+
+			Game.Sound.PlayNotification(World.Map.Rules, World.LocalPlayer, "Sounds", ClickSound, null);
+
+			// Turn mode: when the newest entries are builds planned this turn, only those are cancelled (a cancel takes the
+			// newest), even with Shift or Ctrl, so a real item behind them is never cancelled by the same click
+			var trailingPlanned = 0;
+			if (preview != null)
+				while (trailingPlanned < preview.Count && preview[preview.Count - 1 - trailingPlanned].Planned)
+					trailingPlanned++;
+
+			if (trailingPlanned > 0)
+				handleCount = Math.Min(handleCount, trailingPlanned);
+
+			var head = preview != null ? preview[0].Item : item;
+			var headPaused = preview != null ? preview[0].Paused : item.Paused;
+			if (CurrentQueue.Info.DisallowPaused || trailingPlanned > 0 || head == null
+				|| headPaused || head.Done || head.TotalCost == head.RemainingCost || !head.Started)
 			{
 				// Instantly cancel items that haven't started, have finished, or if the queue doesn't support pausing
 				Game.Sound.PlayNotification(World.Map.Rules, World.LocalPlayer, "Speech", CurrentQueue.Info.CancelledAudio, World.LocalPlayer.Faction.InternalName);
@@ -448,7 +486,9 @@ namespace OpenRA.Mods.Common.Widgets
 
 		bool HandleMiddleClick(ProductionItem item, ProductionIcon icon, int handleCount)
 		{
-			if (item != null)
+			// Turn mode: builds planned this turn can be cancelled too
+			var preview = PlanningPreview(icon.Name);
+			if (preview != null ? preview.Count > 0 : item != null)
 			{
 				// Directly cancel, skipping "on-hold"
 				Game.Sound.PlayNotification(World.Map.Rules, World.LocalPlayer, "Sounds", ClickSound, null);
@@ -471,7 +511,10 @@ namespace OpenRA.Mods.Common.Widgets
 			var startCount = modifiers.HasModifier(Modifiers.Shift) ? 5 : 1;
 
 			// PERF: avoid an unnecessary enumeration by casting back to its known type
-			var cancelCount = modifiers.HasModifier(Modifiers.Ctrl) ? ((List<ProductionItem>)CurrentQueue.AllQueued()).Count : startCount;
+			// Turn mode: builds planned this turn are not in the queue yet, so count them too
+			var cancelCount = modifiers.HasModifier(Modifiers.Ctrl)
+				? ((List<ProductionItem>)CurrentQueue.AllQueued()).Count + (PlanningPreview(icon.Name)?.Count(e => e.Planned) ?? 0)
+				: startCount;
 			var item = icon.Queued.FirstOrDefault();
 			var handled = btn == MouseButton.Left ? HandleLeftClick(item, icon, startCount, modifiers)
 				: btn == MouseButton.Right ? HandleRightClick(item, icon, cancelCount)
@@ -594,6 +637,9 @@ namespace OpenRA.Mods.Common.Widgets
 
 			var buildableItems = CurrentQueue.BuildableItems();
 
+			// Turn mode: while planning, each icon shows its queue as the held orders will leave it
+			var previews = icons.Values.Select(i => i.Name).Distinct().ToDictionary(n => n, PlanningPreview);
+
 			// Icons
 			Game.Renderer.EnableAntialiasingFilter();
 			foreach (var icon in icons.Values)
@@ -605,9 +651,11 @@ namespace OpenRA.Mods.Common.Widgets
 					WidgetUtils.DrawSpriteCentered(pio.Sprite, worldRenderer.Palette(pio.Palette), icon.Pos + iconOffset + pio.Offset(IconSize.ToVector2()));
 
 				// Build progress
-				if (icon.Queued.Count > 0)
+				var preview = previews[icon.Name];
+				var head = preview != null ? preview.FirstOrDefault().Item : icon.Queued.FirstOrDefault();
+				if (head != null)
 				{
-					var first = icon.Queued[0];
+					var first = head;
 					clock.PlayFetchIndex(ClockSequence,
 						() => (first.TotalTime - first.RemainingTime)
 							* (clock.CurrentSequence.Length - 1) / first.TotalTime);
@@ -615,7 +663,7 @@ namespace OpenRA.Mods.Common.Widgets
 
 					WidgetUtils.DrawSpriteCentered(clock.Image, icon.IconClockPalette, icon.Pos + iconOffset);
 				}
-				else if (!buildableItems.Any(a => a.Name == icon.Name))
+				else if ((preview == null || preview.Count == 0) && !buildableItems.Any(a => a.Name == icon.Name))
 					WidgetUtils.DrawSpriteCentered(cantBuild.Image, icon.IconDarkenPalette, icon.Pos + iconOffset);
 			}
 
@@ -643,12 +691,22 @@ namespace OpenRA.Mods.Common.Widgets
 					overlayFont.DrawTextWithContrast(text, icon.Pos + pos, PlannedTextColor, Color.Black, 1);
 				}
 
-				var total = icon.Queued.Count;
+				// Turn mode: everything in the queue of this type is cancelled this turn
+				var preview = previews[icon.Name];
+				if (preview != null && preview.Count == 0 && icon.Queued.Count > 0 && !string.IsNullOrEmpty(CancelledText))
+				{
+					var size = overlayFont.Measure(CancelledText);
+					overlayFont.DrawTextWithContrast(CancelledText, icon.Pos + iconOffset - size.ToVector2() / 2, PlannedTextColor, Color.Black, 1);
+				}
+
+				var total = preview?.Count ?? icon.Queued.Count;
 				if (total > 0)
 				{
-					var first = icon.Queued[0];
-					var waiting = !CurrentQueue.IsProducing(first) && !first.Done;
-					if (first.Done)
+					// Turn mode: the head may be a build planned this turn (no item yet) or paused/resumed this turn
+					var first = preview != null ? preview[0].Item : icon.Queued[0];
+					var firstPaused = preview != null ? preview[0].Paused : first.Paused;
+					var waiting = first != null && !CurrentQueue.IsProducing(first) && !first.Done;
+					if (first != null && first.Done)
 					{
 						// Turn mode: once every ready item is placed for this turn, PLANNED (above) replaces READY
 						if (!allPlaced && CurrentQueue is not BulkProductionQueue)
@@ -659,16 +717,16 @@ namespace OpenRA.Mods.Common.Widgets
 								overlayFont.DrawTextWithContrast(ReadyText, icon.Pos + readyOffset, ReadyTextAltColor, Color.Black, 1);
 						}
 					}
-					else if (first.Paused)
+					else if (firstPaused)
 						overlayFont.DrawTextWithContrast(HoldText,
 							icon.Pos + holdOffset,
 							TextColor, Color.Black, 1);
-					else if (!waiting && DrawTime)
+					else if (first != null && !waiting && DrawTime)
 						overlayFont.DrawTextWithContrast(WidgetUtils.FormatTime(first.Queue.RemainingTimeActual(first), World.Timestep),
 							icon.Pos + timeOffset,
 							TextColor, Color.Black, 1);
 
-					if (first.Infinite && symbolFont != null)
+					if (first != null && first.Infinite && symbolFont != null)
 						symbolFont.DrawTextWithContrast(InfiniteSymbol,
 							icon.Pos + infiniteOffset,
 							TextColor, Color.Black, 1);

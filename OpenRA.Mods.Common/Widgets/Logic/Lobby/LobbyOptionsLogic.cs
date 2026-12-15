@@ -12,6 +12,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using OpenRA.Mods.Common.Traits;
 using OpenRA.Network;
 using OpenRA.Primitives;
 using OpenRA.Traits;
@@ -163,8 +164,12 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 				}
 
 				dropdown.IsVisible = () => true;
+
+				// A dropdown that depends on a checkbox (e.g. the turn settings on Turn-Based) is greyed out while it is unticked
+				var requiredCheckbox = (option as DependentLobbyOption)?.RequiredCheckbox;
 				dropdown.IsDisabled = () => configurationDisabled() ||
-					optionValue.Update(orderManager.LobbyInfo.GlobalSettings).IsLocked;
+					optionValue.Update(orderManager.LobbyInfo.GlobalSettings).IsLocked ||
+					(requiredCheckbox != null && !orderManager.LobbyInfo.GlobalSettings.OptionOrDefault(requiredCheckbox, false));
 
 				dropdown.OnMouseDown = _ =>
 				{

@@ -192,7 +192,8 @@ namespace OpenRA.Mods.Common.Widgets
 			var orders = world.OrderGenerator.Order(world, cell, worldPixel, mi).ToArray();
 			orders.PlayVoiceForOrders();
 
-			var flashed = false;
+			// Turn mode: the world is paused while planning, so a target flash would never finish and stay on the map
+			var flashed = world.WorldActor.TraitOrDefault<TurnManager>() is { Enabled: true, Phase: TurnPhase.Planning, TurnNumber: > 0 };
 			foreach (var o in orders)
 			{
 				if (o == null)

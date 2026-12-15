@@ -9,7 +9,8 @@ PORT=${AGENT_PORT:-5555}
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH
 
-COMMANDS="slot_bot Multi1 0 normal"
+# Setup Time off so the game starts at turn 1 planning (the lobby default is 1 min); extra commands can set it again
+COMMANDS="slot_bot Multi1 0 normal;option setuptime 0"
 [ -n "$EXTRA" ] && COMMANDS="$COMMANDS;$EXTRA"
 
 cd "$ROOT"
