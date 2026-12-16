@@ -514,6 +514,19 @@ namespace OpenRA.Platforms.Default
 			return Sdl2Input.SetClipboardText(text);
 		}
 
+		public void RequestAttention()
+		{
+			VerifyThreadAffinity();
+			try
+			{
+				SDL.SDL_FlashWindow(window, SDL.SDL_FlashOperation.SDL_FLASH_UNTIL_FOCUSED);
+			}
+			catch (EntryPointNotFoundException)
+			{
+				// SDL older than 2.0.16 has no window flashing
+			}
+		}
+
 		public bool TryOpenUrl(string url)
 		{
 			try

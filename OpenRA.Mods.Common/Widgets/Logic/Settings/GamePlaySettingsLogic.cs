@@ -132,6 +132,10 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 
 			SettingsUtils.BindCheckboxPref(panel, "HIDE_REPLAY_CHAT_CHECKBOX", gameSettings, "HideReplayChat");
 
+			// Mods whose settings panel lacks the checkbox (e.g. cnc) keep the default
+			if (panel.GetOrNull("TURN_ALERT_CHECKBOX") != null)
+				SettingsUtils.BindCheckboxPref(panel, "TURN_ALERT_CHECKBOX", gameSettings, "TurnAlert");
+
 			var localProfile = Game.LocalPlayerProfile;
 			profileUsernameTextfield = panel.Get<TextFieldWidget>("USERNAME");
 			profileUsernameTextfield.IsDisabled = () => localProfile.State != LocalPlayerProfile.LinkState.Unlinked;
@@ -229,6 +233,7 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 				autoSaveSettings.AutoSaveInterval = defaultAutoSaveSettings.AutoSaveInterval;
 				autoSaveSettings.AutoSaveMaxFileCount = defaultAutoSaveSettings.AutoSaveMaxFileCount;
 				gameSettings.HideReplayChat = defaultGameSettings.HideReplayChat;
+				gameSettings.TurnAlert = defaultGameSettings.TurnAlert;
 			};
 		}
 

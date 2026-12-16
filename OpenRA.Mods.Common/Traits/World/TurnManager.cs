@@ -43,6 +43,10 @@ namespace OpenRA.Mods.Common.Traits
 		"Orders given during Planning are held and applied together when Execution starts.")]
 	public class TurnManagerInfo : TraitInfo, ILobbyOptions
 	{
+		[NotificationReference("Sounds")]
+		[Desc("Sound played when planning starts (each player can turn it off in Settings).")]
+		public readonly string PlanningNotification = "TurnPlanning";
+
 		[FluentReference]
 		[Desc("Descriptive label for the turn-based checkbox in the lobby.")]
 		public readonly string CheckboxLabel = "checkbox-turn-based.label";
@@ -495,6 +499,7 @@ namespace OpenRA.Mods.Common.Traits
 			ticksLeftInPhase = planningLimitTicks;
 			world.SetSimulationPause(true);
 			Log.Write("debug", $"[turns] turn {TurnNumber} planning (world tick {world.WorldTick})");
+			AlertPlanning();
 
 			// At frame end, so every player trait has ticked this frame first
 			var turn = TurnNumber;
@@ -504,6 +509,16 @@ namespace OpenRA.Mods.Common.Traits
 					foreach (var t in p.PlayerActor.TraitsImplementing<INotifyTurnPlanning>())
 						t.PlanningStarted(p.PlayerActor, turn);
 			});
+		}
+
+		// Local only (not synced): tell a player who looked away, e.g. at their editor, that it's time to plan
+		void AlertPlanning()
+		{
+			if (world.IsReplay || !Game.Settings.Game.TurnAlert)
+				return;
+
+			Game.Sound.PlayNotification(world.Map.Rules, null, "Sounds", info.PlanningNotification, null);
+			Game.Renderer?.RequestAttention();
 		}
 
 		void StartExecution()

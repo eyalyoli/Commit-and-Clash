@@ -562,6 +562,13 @@ namespace OpenRA
 			Window.Context.SetVSyncEnabled(enabled);
 		}
 
+		/// <summary>Flash the window until it gets focus (does nothing if it already has it).</summary>
+		public void RequestAttention()
+		{
+			if (!Window.HasInputFocus)
+				Window.RequestAttention();
+		}
+
 		public string GetClipboardText()
 		{
 			return Window.GetClipboardText();
