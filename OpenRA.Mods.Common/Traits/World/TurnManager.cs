@@ -499,7 +499,7 @@ namespace OpenRA.Mods.Common.Traits
 			ticksLeftInPhase = planningLimitTicks;
 			world.SetSimulationPause(true);
 			Log.Write("debug", $"[turns] turn {TurnNumber} planning (world tick {world.WorldTick})");
-			AlertPlanning();
+			Sync.RunUnsynced(world, AlertPlanning);
 
 			// At frame end, so every player trait has ticked this frame first
 			var turn = TurnNumber;
@@ -511,10 +511,15 @@ namespace OpenRA.Mods.Common.Traits
 			});
 		}
 
+		/// <summary>Automated sessions (agent, test runs) set this so the window doesn't flash every turn.</summary>
+		public static bool SuppressAlerts;
+
 		// Local only (not synced): tell a player who looked away, e.g. at their editor, that it's time to plan
 		void AlertPlanning()
 		{
-			if (world.IsReplay || !Game.Settings.Game.TurnAlert)
+			// Not for replays, catching up on a loaded save, or anyone with nothing to plan (spectators, defeated players)
+			if (SuppressAlerts || world.IsReplay || world.IsLoadingGameSave || !Game.Settings.Game.TurnAlert ||
+				world.LocalPlayer == null || !MustSubmit(world.LocalPlayer))
 				return;
 
 			if (info.PlanningNotification != null)

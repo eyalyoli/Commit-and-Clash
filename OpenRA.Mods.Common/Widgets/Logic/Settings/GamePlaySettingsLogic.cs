@@ -132,9 +132,14 @@ namespace OpenRA.Mods.Common.Widgets.Logic
 
 			SettingsUtils.BindCheckboxPref(panel, "HIDE_REPLAY_CHAT_CHECKBOX", gameSettings, "HideReplayChat");
 
-			// Mods whose settings panel lacks the checkbox (e.g. cnc) keep the default
-			if (panel.GetOrNull("TURN_ALERT_CHECKBOX") != null)
+			// Shown only in mods with turn mode; mods whose settings panel lacks it (e.g. cnc) keep the default
+			var turnAlertContainer = panel.GetOrNull("TURN_ALERT_CHECKBOX_CONTAINER");
+			if (turnAlertContainer != null)
+			{
 				SettingsUtils.BindCheckboxPref(panel, "TURN_ALERT_CHECKBOX", gameSettings, "TurnAlert");
+				var hasTurnMode = modData.DefaultRules.Actors[SystemActors.World].HasTraitInfo<TurnManagerInfo>();
+				turnAlertContainer.IsVisible = () => hasTurnMode;
+			}
 
 			var localProfile = Game.LocalPlayerProfile;
 			profileUsernameTextfield = panel.Get<TextFieldWidget>("USERNAME");

@@ -26,7 +26,7 @@
 ## Components
 | # | Piece | Where | What |
 |---|-------|-------|------|
-| 1 | Engine hooks | `OpenRA.Game/World.cs`, `Network/UnitOrders.cs` | (a) Public synced pause setter for TurnManager. (b) Ignore manual `PauseGame` while turn mode is on (hotkey, menu and `/pause` all use this order). (c) A "paused tick" interface called from `World.Tick` while paused, so the planning timer can count net frames deterministically. |
+| 1 | Engine hooks | `OpenRA.Game/World.cs`, `Network/UnitOrders.cs` | (a) Public synced pause setter for TurnManager. (b) Ignore manual `PauseGame` while turn mode is on (hotkey, menu and `/pause` all use this order). (c) A "paused tick" interface called from `World.Tick` while paused, so the planning timer can count net frames deterministically. (d) Planning alert: `IPlatformWindow.RequestAttention` / `Renderer.RequestAttention` (window flash) and the `GameSettings.TurnAlert` setting (`Graphics/PlatformInterfaces.cs`, `Renderer.cs`, `Settings.cs`). |
 | 2 | `TurnManager` world trait | `OpenRA.Mods.Common/Traits/World/TurnManager.cs` | Lobby options, phase + turn number, execution tick counter, planning deadline (in net frames), set of players still to submit |
 | 3 | Order gate | `IValidateOrder` on TurnManager | Planning: store each unit order in a synced list and return false (held). Execution start: resolve the held orders in arrival order. Execution: return false (blocked). Special orders (chat, EndTurn, etc.) pass through. |
 | 4 | `EndTurn` order + player trait | `OpenRA.Mods.Common/Traits/Player/TurnParticipant.cs` | Subject = the player actor. Resolving it marks the player as submitted; when none are left → Execution. |
