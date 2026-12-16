@@ -34,6 +34,7 @@
 | 6 | UI | `Widgets/Logic/Ingame/TurnStatusLogic.cs` + chrome YAML + `fluent/*.ftl` | End Turn button + hotkey, phase label, execution countdown, planning countdown (if limit set), "waiting for: …". Commands are disabled during Execution. |
 | 7 | Planned-orders overlay | `OpenRA.Mods.Common/Traits/Render/` (modelled on `DrawLineToTarget.cs:46`) | During Planning, draws move/attack lines for the **local player's** held orders only. Other players' held orders are never rendered. Render-only (unsynced). |
 | 8 | YAML wiring | `mods/ra/rules/world.yaml`, `player.yaml`, chrome | Register traits and lobby option labels |
+| 9 | Edge-scroll stop (windowed play) | `IPlatformWindow.IsPointerOverWindow`, `Renderer.PointerOverWindow` (`OpenRA.Game`), `ViewportControllerWidget.cs` | Edge scrolling stops while the pointer is outside the game window, so moving to another app or screen no longer scrolls forever |
 
 ## Phases (each = `make` + `make test` + manual LAN test with 2 clients on one Mac)
 | # | Phase | Done when |

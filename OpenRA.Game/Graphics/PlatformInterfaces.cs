@@ -60,8 +60,8 @@ namespace OpenRA
 		int CurrentDisplay { get; }
 		bool HasInputFocus { get; }
 
-		/// <summary>Whether the mouse pointer is over the window (false once it moves to another window or screen).</summary>
-		bool HasMouseFocus { get; }
+		/// <summary>Whether the mouse pointer is inside the window right now (false over another window, the title bar or another screen).</summary>
+		bool IsPointerOverWindow { get; }
 		bool IsSuspended { get; }
 
 		event Action<float, float, float, float> OnWindowScaleChanged;

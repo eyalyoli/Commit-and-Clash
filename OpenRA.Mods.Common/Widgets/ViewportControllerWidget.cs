@@ -202,10 +202,9 @@ namespace OpenRA.Mods.Common.Widgets
 			{
 				edgeDirections = ScrollDirection.None;
 
-				// Windowed: not once the pointer has left the window, as its last position stays at the edge and would scroll forever.
-				// Fullscreen is exempt: an OS overlay at the screen edge (menu bar, Dock, taskbar) also takes the pointer.
-				var pointerInWindow = Game.Settings.Graphics.Mode != WindowMode.Windowed || Game.Renderer.WindowHasMouseFocus;
-				if (EdgeScrollEnabled && Game.Renderer.WindowHasInputFocus && pointerInWindow)
+				// Not once the pointer has left the window (another app or screen): its last position stays at the edge and would
+				// scroll forever. An OS overlay over a fullscreen game (menu bar, Dock) is still inside the window, so it scrolls.
+				if (EdgeScrollEnabled && Game.Renderer.WindowHasInputFocus && Game.Renderer.PointerOverWindow)
 					edgeDirections = CheckForDirections();
 
 				if (Ui.KeyboardFocusWidget != null)

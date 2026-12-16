@@ -88,18 +88,6 @@ namespace OpenRA.Platforms.Default
 
 							case SDL.SDL_WindowEventID.SDL_WINDOWEVENT_FOCUS_GAINED:
 								device.HasInputFocus = true;
-
-								// Back from another app with the pointer already resting inside: no enter event comes until it moves
-								device.UpdateMouseFocus();
-								break;
-
-							// The pointer left the window (e.g. to another app or screen) or came back
-							case SDL.SDL_WindowEventID.SDL_WINDOWEVENT_LEAVE:
-								device.HasMouseFocus = false;
-								break;
-
-							case SDL.SDL_WindowEventID.SDL_WINDOWEVENT_ENTER:
-								device.HasMouseFocus = true;
 								break;
 
 							// Triggered when moving between displays with different DPI settings

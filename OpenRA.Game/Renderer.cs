@@ -34,7 +34,7 @@ namespace OpenRA
 		public RgbaSpriteRenderer RgbaSpriteRenderer { get; }
 
 		public bool WindowHasInputFocus => Window.HasInputFocus;
-		public bool WindowHasMouseFocus => Window.HasMouseFocus;
+		public bool PointerOverWindow => Window.IsPointerOverWindow;
 		public bool WindowIsSuspended => Window.IsSuspended;
 
 		public IReadOnlyDictionary<string, SpriteFont> Fonts;
