@@ -99,7 +99,13 @@ namespace OpenRA.Platforms.Default
 
 		public bool HasInputFocus { get; internal set; }
 
-		public bool HasMouseFocus { get; internal set; } = true;
+		public bool HasMouseFocus { get; internal set; }
+
+		/// <summary>Reads whether the pointer is over the window now, for when no enter/leave event will tell us (start, refocus).</summary>
+		internal void UpdateMouseFocus()
+		{
+			HasMouseFocus = SDL.SDL_GetMouseFocus() == window;
+		}
 
 		public bool IsSuspended { get; internal set; }
 
@@ -235,6 +241,9 @@ namespace OpenRA.Platforms.Default
 
 				window = SDL.SDL_CreateWindow("OpenRA", SDL.SDL_WINDOWPOS_CENTERED_DISPLAY(videoDisplay), SDL.SDL_WINDOWPOS_CENTERED_DISPLAY(videoDisplay),
 					windowSize.Width, windowSize.Height, WindowFlags);
+
+				// The game may open with the pointer on another screen, which sends no leave event
+				UpdateMouseFocus();
 
 				if (Platform.CurrentPlatform == PlatformType.Linux)
 				{
