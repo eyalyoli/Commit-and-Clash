@@ -99,18 +99,31 @@ namespace OpenRA.Platforms.Default
 
 		public bool HasInputFocus { get; internal set; }
 
-		// Read live from the OS pointer and the window rectangle (both in screen points), so it holds in every
-		// window mode and needs no enter/leave event (none comes at start-up, refocus or a mode switch)
-		public bool IsPointerOverWindow
+		// Updated once per frame in PumpInput (on the window thread), so any thread can read it
+		public bool IsPointerOverWindow { get; private set; } = true;
+
+		// Pointer enter/leave events: the fallback where SDL has no global pointer position (Wayland)
+		internal bool PointerEntered { get; set; } = true;
+		bool? isWayland;
+
+		// Read from the OS pointer and the window rectangle (both in the same OS screen units: points on macOS,
+		// pixels elsewhere), so it holds in every window mode and needs no event at start-up, refocus or a mode switch
+		void UpdatePointerOverWindow()
 		{
-			get
+			isWayland ??= SDL.SDL_GetCurrentVideoDriver() == "wayland";
+			if (isWayland.Value)
 			{
-				VerifyThreadAffinity();
-				SDL.SDL_GetGlobalMouseState(out var x, out var y);
-				SDL.SDL_GetWindowPosition(window, out var wx, out var wy);
-				SDL.SDL_GetWindowSize(window, out var w, out var h);
-				return x >= wx && x < wx + w && y >= wy && y < wy + h;
+				IsPointerOverWindow = PointerEntered;
+				return;
 			}
+
+			// A held button (e.g. dragging a selection box past the edge) keeps scrolling, as SDL captures the mouse then
+			var buttons = SDL.SDL_GetGlobalMouseState(out var x, out var y);
+			SDL.SDL_GetWindowPosition(window, out var wx, out var wy);
+			SDL.SDL_GetWindowSize(window, out var w, out var h);
+
+			// Inclusive far edges: macOS can report the pointer pinned to the bottom or right of the screen one past the window
+			IsPointerOverWindow = buttons != 0 || (x >= wx && x <= wx + w && y >= wy && y <= wy + h);
 		}
 
 		public bool IsSuspended { get; internal set; }
@@ -511,6 +524,7 @@ namespace OpenRA.Platforms.Default
 		{
 			VerifyThreadAffinity();
 			input.PumpInput(this, inputHandler, lockedMousePosition);
+			UpdatePointerOverWindow();
 
 			if (lockedMousePosition.HasValue)
 				SDL.SDL_WarpMouseInWindow(window, lockedMousePosition.Value.X, lockedMousePosition.Value.Y);

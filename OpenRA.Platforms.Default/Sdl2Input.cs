@@ -90,6 +90,14 @@ namespace OpenRA.Platforms.Default
 								device.HasInputFocus = true;
 								break;
 
+							case SDL.SDL_WindowEventID.SDL_WINDOWEVENT_ENTER:
+								device.PointerEntered = true;
+								break;
+
+							case SDL.SDL_WindowEventID.SDL_WINDOWEVENT_LEAVE:
+								device.PointerEntered = false;
+								break;
+
 							// Triggered when moving between displays with different DPI settings
 							case SDL.SDL_WindowEventID.SDL_WINDOWEVENT_SIZE_CHANGED:
 								device.WindowSizeChanged();
