@@ -44,8 +44,8 @@ namespace OpenRA.Mods.Common.Traits
 	public class TurnManagerInfo : TraitInfo, ILobbyOptions
 	{
 		[NotificationReference("Sounds")]
-		[Desc("Sound played when planning starts (each player can turn it off in Settings).")]
-		public readonly string PlanningNotification = "TurnPlanning";
+		[Desc("Sound played when planning starts (each player can turn it off in Settings). None if unset.")]
+		public readonly string PlanningNotification = null;
 
 		[FluentReference]
 		[Desc("Descriptive label for the turn-based checkbox in the lobby.")]
@@ -517,7 +517,9 @@ namespace OpenRA.Mods.Common.Traits
 			if (world.IsReplay || !Game.Settings.Game.TurnAlert)
 				return;
 
-			Game.Sound.PlayNotification(world.Map.Rules, null, "Sounds", info.PlanningNotification, null);
+			if (info.PlanningNotification != null)
+				Game.Sound.PlayNotification(world.Map.Rules, null, "Sounds", info.PlanningNotification, null);
+
 			Game.Renderer?.RequestAttention();
 		}
 

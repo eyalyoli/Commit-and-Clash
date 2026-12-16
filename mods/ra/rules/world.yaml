@@ -224,6 +224,7 @@ World:
 	TurnManager:
 		CheckboxDisplayOrder: 0
 		SetupTime: 1
+		PlanningNotification: TurnPlanning
 	MapOptions:
 		ShortGameCheckboxDisplayOrder: 2
 		TechLevelDropdownDisplayOrder: 2
