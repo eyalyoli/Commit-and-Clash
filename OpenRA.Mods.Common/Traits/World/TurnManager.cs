@@ -443,7 +443,8 @@ namespace OpenRA.Mods.Common.Traits
 		public int PlannedPlacements(Player p, string item) => heldOrders.Count(h => IsPlacementOf(h.Order, p, item));
 
 		/// <summary>Players (humans and bots) still in the game. Spectators, defeated and disconnected players never block a turn.</summary>
-		public bool MustSubmit(Player p) => p.Playable && !p.NonCombatant && !p.Spectating && !disconnected.Contains(p);
+		public bool MustSubmit(Player p) =>
+			p.Playable && !p.NonCombatant && !p.Spectating && p.WinState == WinState.Undefined && !disconnected.Contains(p);
 
 		void IWorldLoaded.WorldLoaded(World w, WorldRenderer wr)
 		{
@@ -514,11 +515,17 @@ namespace OpenRA.Mods.Common.Traits
 		/// <summary>Automated sessions (agent, test runs) set this so the window doesn't flash every turn.</summary>
 		public static bool SuppressAlerts;
 
+		// Local only: the planning phase reached while catching up on a loaded save is announced once loading ends
+		bool alertAfterLoad;
+
 		// Local only (not synced): tell a player who looked away, e.g. at their editor, that it's time to plan
 		void AlertPlanning()
 		{
-			// Not for replays, catching up on a loaded save, or anyone with nothing to plan (spectators, defeated players)
-			if (SuppressAlerts || world.IsReplay || world.IsLoadingGameSave || !Game.Settings.Game.TurnAlert ||
+			// Catching up on a loaded save: only the phase it resumes in is announced, from TickWhilePaused
+			alertAfterLoad = world.IsLoadingGameSave;
+
+			// Not for replays, or anyone with nothing to plan (spectators, defeated players)
+			if (alertAfterLoad || SuppressAlerts || world.IsReplay || !Game.Settings.Game.TurnAlert ||
 				world.LocalPlayer == null || !MustSubmit(world.LocalPlayer))
 				return;
 
@@ -661,6 +668,9 @@ namespace OpenRA.Mods.Common.Traits
 		{
 			if (!Enabled || Phase != TurnPhase.Planning || world.IsGameOver)
 				return;
+
+			if (alertAfterLoad && !world.IsLoadingGameSave)
+				Sync.RunUnsynced(world, AlertPlanning);
 
 			// Counted on world ticks while paused, which every client runs in lockstep
 			if (planningLimitTicks > 0 && --ticksLeftInPhase <= -PlanningGraceMilliseconds / world.Timestep)
