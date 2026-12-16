@@ -526,7 +526,7 @@ namespace OpenRA.Mods.Common.Traits
 
 			// Not for replays, or anyone with nothing to plan (spectators, defeated players)
 			if (alertAfterLoad || SuppressAlerts || world.IsReplay || !Game.Settings.Game.TurnAlert ||
-				world.LocalPlayer == null || !MustSubmit(world.LocalPlayer))
+				world.LocalPlayer == null || !MustSubmit(world.LocalPlayer) || HasSubmitted(world.LocalPlayer))
 				return;
 
 			if (info.PlanningNotification != null)
