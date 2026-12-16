@@ -90,6 +90,15 @@ namespace OpenRA.Platforms.Default
 								device.HasInputFocus = true;
 								break;
 
+							// The pointer left the window (e.g. to another app or screen) or came back
+							case SDL.SDL_WindowEventID.SDL_WINDOWEVENT_LEAVE:
+								device.HasMouseFocus = false;
+								break;
+
+							case SDL.SDL_WindowEventID.SDL_WINDOWEVENT_ENTER:
+								device.HasMouseFocus = true;
+								break;
+
 							// Triggered when moving between displays with different DPI settings
 							case SDL.SDL_WindowEventID.SDL_WINDOWEVENT_SIZE_CHANGED:
 								device.WindowSizeChanged();

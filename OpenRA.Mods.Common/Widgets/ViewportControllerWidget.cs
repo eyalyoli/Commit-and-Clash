@@ -201,7 +201,9 @@ namespace OpenRA.Mods.Common.Widgets
 			else if (!isStandardScrolling)
 			{
 				edgeDirections = ScrollDirection.None;
-				if (EdgeScrollEnabled && Game.Renderer.WindowHasInputFocus)
+
+				// Not once the pointer has left the window: its last position stays at the edge and would scroll forever
+				if (EdgeScrollEnabled && Game.Renderer.WindowHasInputFocus && Game.Renderer.WindowHasMouseFocus)
 					edgeDirections = CheckForDirections();
 
 				if (Ui.KeyboardFocusWidget != null)
