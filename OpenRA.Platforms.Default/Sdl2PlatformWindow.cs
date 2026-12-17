@@ -117,14 +117,32 @@ namespace OpenRA.Platforms.Default
 				return;
 			}
 
-			// A held button (e.g. dragging a selection box past the edge) keeps scrolling, as SDL captures the mouse then
 			var buttons = SDL.SDL_GetGlobalMouseState(out var x, out var y);
 			SDL.SDL_GetWindowPosition(window, out var wx, out var wy);
 			SDL.SDL_GetWindowSize(window, out var w, out var h);
 
-			// Inclusive far edges: macOS can report the pointer pinned to the bottom or right of the screen one past the window
-			IsPointerOverWindow = buttons != 0 || (x >= wx && x <= wx + w && y >= wy && y <= wy + h);
+			// A drag that started inside the game (e.g. a selection box pulled past the edge) keeps scrolling.
+			// A press on the title bar or border never reaches the game, so moving or resizing the window does not
+			if (buttons == 0)
+				ButtonPressedInside = false;
+
+			// The far edges are exclusive, except where the window meets the screen edge: macOS can report the pointer
+			// pinned there one past the window
+			var right = wx + w;
+			var bottom = wy + h;
+			if (SDL.SDL_GetDisplayBounds(SDL.SDL_GetWindowDisplayIndex(window), out var display) == 0)
+			{
+				if (right >= display.x + display.w)
+					right++;
+				if (bottom >= display.y + display.h)
+					bottom++;
+			}
+
+			IsPointerOverWindow = ButtonPressedInside || (x >= wx && x < right && y >= wy && y < bottom);
 		}
+
+		// Set when a mouse button goes down in the game area; cleared once every button is up
+		internal bool ButtonPressedInside { get; set; }
 
 		public bool IsSuspended { get; internal set; }
 
