@@ -336,6 +336,9 @@ namespace OpenRA
 
 		public bool HideReplayChat = false;
 
+		[Desc("Turn mode: play a sound when planning starts, and flash the game window if it isn't focused.")]
+		public bool TurnAlert = true;
+
 		public StatusBarsType StatusBars = StatusBarsType.Standard;
 		public TargetLinesType TargetLines = TargetLinesType.Manual;
 		public bool UsePlayerStanceColors = false;

@@ -36,7 +36,7 @@ scripts/agent/ctl.sh click END_TURN           # click a UI button by widget id
 scripts/agent/ctl.sh quit
 ```
 - Default mouse style: **left = select, right = command**.
-- Automated sessions (agent or `ExitAfterTicks`) mute audio and disable edge-scroll **in memory only**. Never pass settings such as `Sound.Mute=True` on the command line: CLI settings are saved to the user's `settings.yaml`.
+- Automated sessions (agent or `ExitAfterTicks`) mute audio, disable edge-scroll and suppress planning alerts (sound and window flash) **in memory only**. Never pass settings such as `Sound.Mute=True` on the command line: CLI settings are saved to the user's `settings.yaml`.
 - Screenshots are Retina (2× pixels); click coordinates are UI units (1024×768).
 
 ## Read the doc for the area you touch (don't scan the code)

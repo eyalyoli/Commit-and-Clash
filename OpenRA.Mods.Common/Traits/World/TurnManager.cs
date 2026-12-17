@@ -43,6 +43,10 @@ namespace OpenRA.Mods.Common.Traits
 		"Orders given during Planning are held and applied together when Execution starts.")]
 	public class TurnManagerInfo : TraitInfo, ILobbyOptions
 	{
+		[NotificationReference("Sounds")]
+		[Desc("Sound played when planning starts (each player can turn it off in Settings). None if unset.")]
+		public readonly string PlanningNotification = null;
+
 		[FluentReference]
 		[Desc("Descriptive label for the turn-based checkbox in the lobby.")]
 		public readonly string CheckboxLabel = "checkbox-turn-based.label";
@@ -439,7 +443,8 @@ namespace OpenRA.Mods.Common.Traits
 		public int PlannedPlacements(Player p, string item) => heldOrders.Count(h => IsPlacementOf(h.Order, p, item));
 
 		/// <summary>Players (humans and bots) still in the game. Spectators, defeated and disconnected players never block a turn.</summary>
-		public bool MustSubmit(Player p) => p.Playable && !p.NonCombatant && !p.Spectating && !disconnected.Contains(p);
+		public bool MustSubmit(Player p) =>
+			p.Playable && !p.NonCombatant && !p.Spectating && p.WinState == WinState.Undefined && !disconnected.Contains(p);
 
 		void IWorldLoaded.WorldLoaded(World w, WorldRenderer wr)
 		{
@@ -495,6 +500,7 @@ namespace OpenRA.Mods.Common.Traits
 			ticksLeftInPhase = planningLimitTicks;
 			world.SetSimulationPause(true);
 			Log.Write("debug", $"[turns] turn {TurnNumber} planning (world tick {world.WorldTick})");
+			Sync.RunUnsynced(world, AlertPlanning);
 
 			// At frame end, so every player trait has ticked this frame first
 			var turn = TurnNumber;
@@ -504,6 +510,29 @@ namespace OpenRA.Mods.Common.Traits
 					foreach (var t in p.PlayerActor.TraitsImplementing<INotifyTurnPlanning>())
 						t.PlanningStarted(p.PlayerActor, turn);
 			});
+		}
+
+		/// <summary>Automated sessions (agent, test runs) set this so the window doesn't flash every turn.</summary>
+		public static bool SuppressAlerts;
+
+		// Local only: the planning phase reached while catching up on a loaded save is announced once loading ends
+		bool alertAfterLoad;
+
+		// Local only (not synced): tell a player who looked away, e.g. at their editor, that it's time to plan
+		void AlertPlanning()
+		{
+			// Catching up on a loaded save: only the phase it resumes in is announced, from TickWhilePaused
+			alertAfterLoad = world.IsLoadingGameSave;
+
+			// Not for replays, or anyone with nothing to plan (spectators, defeated players)
+			if (alertAfterLoad || SuppressAlerts || world.IsReplay || !Game.Settings.Game.TurnAlert ||
+				world.LocalPlayer == null || !MustSubmit(world.LocalPlayer) || HasSubmitted(world.LocalPlayer))
+				return;
+
+			if (info.PlanningNotification != null)
+				Game.Sound.PlayNotification(world.Map.Rules, null, "Sounds", info.PlanningNotification, null);
+
+			Game.Renderer?.RequestAttention();
 		}
 
 		void StartExecution()
@@ -639,6 +668,9 @@ namespace OpenRA.Mods.Common.Traits
 		{
 			if (!Enabled || Phase != TurnPhase.Planning || world.IsGameOver)
 				return;
+
+			if (alertAfterLoad && !world.IsLoadingGameSave)
+				Sync.RunUnsynced(world, AlertPlanning);
 
 			// Counted on world ticks while paused, which every client runs in lockstep
 			if (planningLimitTicks > 0 && --ticksLeftInPhase <= -PlanningGraceMilliseconds / world.Timestep)

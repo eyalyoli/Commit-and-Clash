@@ -216,3 +216,12 @@ Container@GAMEPLAY_PANEL:
 									Height: 20
 									Font: Regular
 									Text: checkbox-hide-replay-chat-container
+						Container@TURN_ALERT_CHECKBOX_CONTAINER:
+							X: PARENT_WIDTH / 2 + 10
+							Width: PARENT_WIDTH / 2 - 20
+							Children:
+								Checkbox@TURN_ALERT_CHECKBOX:
+									Width: PARENT_WIDTH
+									Height: 20
+									Font: Regular
+									Text: checkbox-turn-alert-container

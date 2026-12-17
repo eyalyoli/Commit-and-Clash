@@ -71,6 +71,9 @@ namespace OpenRA
 		void GrabWindowMouseFocus();
 		void ReleaseWindowMouseFocus();
 
+		/// <summary>Flash the window (dock bounce on macOS, taskbar on Windows) until it gets focus.</summary>
+		void RequestAttention();
+
 		IHardwareCursor CreateHardwareCursor(string name, Size size, byte[] data, int2 hotspot, bool pixelDouble);
 		void SetHardwareCursor(IHardwareCursor cursor);
 		void SetWindowTitle(string title);
