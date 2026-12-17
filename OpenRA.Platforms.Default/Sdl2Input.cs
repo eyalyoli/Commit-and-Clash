@@ -90,6 +90,14 @@ namespace OpenRA.Platforms.Default
 								device.HasInputFocus = true;
 								break;
 
+							case SDL.SDL_WindowEventID.SDL_WINDOWEVENT_ENTER:
+								device.PointerEntered = true;
+								break;
+
+							case SDL.SDL_WindowEventID.SDL_WINDOWEVENT_LEAVE:
+								device.PointerEntered = false;
+								break;
+
 							// Triggered when moving between displays with different DPI settings
 							case SDL.SDL_WindowEventID.SDL_WINDOWEVENT_SIZE_CHANGED:
 								device.WindowSizeChanged();
@@ -132,6 +140,9 @@ namespace OpenRA.Platforms.Default
 								lastButtonBits |= button;
 							else
 								lastButtonBits &= ~button;
+
+							if (e.type == SDL.SDL_EventType.SDL_MOUSEBUTTONDOWN)
+								device.ButtonPressedInside = true;
 
 							var input = lockedMousePosition ?? new int2(e.button.x, e.button.y);
 							var pos = EventPosition(device, input.X, input.Y);

@@ -201,7 +201,10 @@ namespace OpenRA.Mods.Common.Widgets
 			else if (!isStandardScrolling)
 			{
 				edgeDirections = ScrollDirection.None;
-				if (EdgeScrollEnabled && Game.Renderer.WindowHasInputFocus)
+
+				// Not once the pointer has left the window (another app or screen): its last position stays at the edge and would
+				// scroll forever. An OS overlay over a fullscreen game (menu bar, Dock) is still inside the window, so it scrolls.
+				if (EdgeScrollEnabled && Game.Renderer.WindowHasInputFocus && Game.Renderer.PointerOverWindow)
 					edgeDirections = CheckForDirections();
 
 				if (Ui.KeyboardFocusWidget != null)

@@ -99,6 +99,51 @@ namespace OpenRA.Platforms.Default
 
 		public bool HasInputFocus { get; internal set; }
 
+		// Updated once per frame in PumpInput (on the window thread), so any thread can read it
+		public bool IsPointerOverWindow { get; private set; } = true;
+
+		// Pointer enter/leave events: the fallback where SDL has no global pointer position (Wayland)
+		internal bool PointerEntered { get; set; } = true;
+		bool? isWayland;
+
+		// Read from the OS pointer and the window rectangle (both in the same OS screen units: points on macOS,
+		// pixels elsewhere), so it holds in every window mode and needs no event at start-up, refocus or a mode switch
+		void UpdatePointerOverWindow()
+		{
+			isWayland ??= SDL.SDL_GetCurrentVideoDriver() == "wayland";
+			if (isWayland.Value)
+			{
+				IsPointerOverWindow = PointerEntered;
+				return;
+			}
+
+			var buttons = SDL.SDL_GetGlobalMouseState(out var x, out var y);
+			SDL.SDL_GetWindowPosition(window, out var wx, out var wy);
+			SDL.SDL_GetWindowSize(window, out var w, out var h);
+
+			// A drag that started inside the game (e.g. a selection box pulled past the edge) keeps scrolling.
+			// A press on the title bar or border never reaches the game, so moving or resizing the window does not
+			if (buttons == 0)
+				ButtonPressedInside = false;
+
+			// The far edges are exclusive, except where the window meets the screen edge: macOS can report the pointer
+			// pinned there one past the window
+			var right = wx + w;
+			var bottom = wy + h;
+			if (SDL.SDL_GetDisplayBounds(SDL.SDL_GetWindowDisplayIndex(window), out var display) == 0)
+			{
+				if (right >= display.x + display.w)
+					right++;
+				if (bottom >= display.y + display.h)
+					bottom++;
+			}
+
+			IsPointerOverWindow = ButtonPressedInside || (x >= wx && x < right && y >= wy && y < bottom);
+		}
+
+		// Set when a mouse button goes down in the game area; cleared once every button is up
+		internal bool ButtonPressedInside { get; set; }
+
 		public bool IsSuspended { get; internal set; }
 
 		public GLProfile GLProfile
@@ -497,6 +542,7 @@ namespace OpenRA.Platforms.Default
 		{
 			VerifyThreadAffinity();
 			input.PumpInput(this, inputHandler, lockedMousePosition);
+			UpdatePointerOverWindow();
 
 			if (lockedMousePosition.HasValue)
 				SDL.SDL_WarpMouseInWindow(window, lockedMousePosition.Value.X, lockedMousePosition.Value.Y);
