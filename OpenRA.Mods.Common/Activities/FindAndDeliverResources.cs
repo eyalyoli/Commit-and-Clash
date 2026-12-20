@@ -27,12 +27,12 @@ namespace OpenRA.Mods.Common.Activities
 		readonly DockClientManager dockClient;
 		readonly MoveCooldownHelper moveCooldownHelper;
 		CPos? orderLocation;
-
-		/// <summary>Still heading for a field the player picked; cleared once the harvester works on its own.</summary>
-		internal bool HasOrderLocation => orderLocation != null;
 		CPos? lastHarvestedCell;
 		bool hasDeliveredLoad;
 		bool hasHarvestedCell;
+
+		/// <summary>On the way to the field the player picked, before its first harvest there; after that it works on its own.</summary>
+		internal bool IsGoingToOrderedField => orderLocation != null && !hasHarvestedCell;
 		bool hasWaited;
 
 		public bool LastSearchFailed { get; private set; }

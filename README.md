@@ -19,7 +19,7 @@ We chose to fill the wait with something different: an old, nostalgic game that'
 | # | Phase | What happens |
 |---|-------|--------------|
 | 1 | **Setup** (optional) | A few minutes of normal real-time play to build your base, with a countdown on screen |
-| 2 | **Planning** | The game is paused. Give orders: move, attack, build, place. You see your own planned orders, and dimmed lines for units still on their way from earlier turns; your opponents' stay hidden |
+| 2 | **Planning** | The game is paused. Give orders: move, attack, build, place. You see your own planned orders, and dimmed lines for units still carrying out your orders from earlier turns; your opponents' stay hidden |
 | 3 | **End Turn** | When every player has ended their turn, all orders are applied at once |
 | 4 | **Execution** | The game runs for a few seconds. Input is locked; watch your plan play out |
 

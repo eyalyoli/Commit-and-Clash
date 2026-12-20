@@ -12,6 +12,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using OpenRA.Activities;
 using OpenRA.Graphics;
 using OpenRA.Mods.Common.Activities;
 using OpenRA.Mods.Common.Commands;
@@ -536,8 +537,25 @@ namespace OpenRA.Mods.Common.Traits
 			Game.Renderer?.RequestAttention();
 		}
 
+		// Render-only: the activities that player orders started, so the planning overlay draws only those, not what units do
+		// on their own (auto-attack chases, walking home, harvesting). Never read by the simulation.
+		readonly Dictionary<Activity, Actor> orderedActivities = [];
+
+		static Activity LastActivity(Actor a)
+		{
+			var act = a.CurrentActivity;
+			while (act?.NextActivity != null)
+				act = act.NextActivity;
+
+			return act;
+		}
+
 		void StartExecution()
 		{
+			foreach (var (act, actor) in orderedActivities.ToList())
+				if (act.State == ActivityState.Done || actor.IsDead)
+					orderedActivities.Remove(act);
+
 			Phase = TurnPhase.Execution;
 			ticksLeftInPhase = turnLengthTicks;
 			world.SetSimulationPause(false);
@@ -551,7 +569,11 @@ namespace OpenRA.Mods.Common.Traits
 
 				if (world.OrderValidators.All(v => v == this || v.OrderValidation(orderManager, world, clientId, order)))
 				{
+					var lastBefore = LastActivity(order.Subject);
 					order.Subject.ResolveOrder(order);
+					var lastAfter = LastActivity(order.Subject);
+					if (lastAfter != null && lastAfter != lastBefore)
+						orderedActivities[lastAfter] = order.Subject;
 					released++;
 				}
 			}
@@ -710,8 +732,9 @@ namespace OpenRA.Mods.Common.Traits
 			var lastPoint = new Dictionary<Actor, WPos>();
 
 			// Units still carrying out an earlier order keep doing so next turn: draw that path dimmed, unless a planned
-			// order replaces it. Automatic harvesting trips are left out; a harvester sent to a field or a cell is drawn.
-			var replaced = planned.Where(o => !o.Queued && IsUnitActivityOrder(o)).Select(o => o.Subject).ToHashSet();
+			// order replaces it. What units do on their own (auto-attack, walking home, harvesting) isn't drawn.
+			var replaced = planned.Where(o => !o.Queued && (IsUnitActivityOrder(o) || o.OrderString == "Scatter"))
+				.Select(o => o.Subject).ToHashSet();
 			foreach (var a in world.Actors)
 			{
 				if (a.Owner != world.LocalPlayer || !a.IsInWorld || a.IsDead || a.CurrentActivity == null ||
@@ -721,7 +744,8 @@ namespace OpenRA.Mods.Common.Traits
 				var prev = a.CenterPosition;
 				for (var act = a.CurrentActivity; act != null; act = act.NextActivity)
 				{
-					if (act.IsCanceling || (act is FindAndDeliverResources harvest && !harvest.HasOrderLocation))
+					if (act.IsCanceling || !orderedActivities.ContainsKey(act) ||
+						(act is FindAndDeliverResources harvest && !harvest.IsGoingToOrderedField))
 						continue;
 
 					foreach (var n in act.TargetLineNodes(a))
