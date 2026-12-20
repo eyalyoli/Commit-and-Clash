@@ -699,14 +699,46 @@ namespace OpenRA.Mods.Common.Traits
 					disconnected.Add(bot);
 		}
 
-		/// <summary>Planned-orders overlay: lines for the local player's held orders only. Render-only.</summary>
+		/// <summary>Planned-orders overlay: the local player's held orders, and the paths its units are still on. Render-only.</summary>
 		IEnumerable<IRenderable> IRenderAnnotations.RenderAnnotations(Actor self, WorldRenderer wr)
 		{
 			if (!Enabled || Phase != TurnPhase.Planning || world.LocalPlayer == null || !Ui.WidgetsVisible)
 				yield break;
 
+			var planned = EffectivePlannedOrders(world.LocalPlayer).ToList();
 			var lastPoint = new Dictionary<Actor, WPos>();
-			foreach (var order in EffectivePlannedOrders(world.LocalPlayer))
+
+			// Units still carrying out an earlier order keep doing so next turn: draw that path dimmed, unless a planned
+			// order replaces it. Harvesting trips are left out, as they aren't player orders.
+			var replaced = planned.Where(o => !o.Queued && IsUnitActivityOrder(o)).Select(o => o.Subject).ToHashSet();
+			foreach (var a in world.Actors)
+			{
+				if (a.Owner != world.LocalPlayer || !a.IsInWorld || a.IsDead || a.CurrentActivity == null ||
+					replaced.Contains(a) || a.Info.HasTraitInfo<HarvesterInfo>())
+					continue;
+
+				var prev = a.CenterPosition;
+				for (var act = a.CurrentActivity; act != null; act = act.NextActivity)
+				{
+					if (act.IsCanceling)
+						continue;
+
+					foreach (var n in act.TargetLineNodes(a))
+					{
+						if (n.Target.Type == TargetType.Invalid || n.Tile != null)
+							continue;
+
+						var pos = n.Target.CenterPosition;
+						yield return new TargetLineRenderable([prev, pos], Color.FromArgb(128, n.Color), 1, 2);
+						prev = pos;
+					}
+				}
+
+				// A queued (Shift) planned order runs after this path, so its line starts where the path ends
+				lastPoint[a] = prev;
+			}
+
+			foreach (var order in planned)
 			{
 				var subject = order.Subject;
 

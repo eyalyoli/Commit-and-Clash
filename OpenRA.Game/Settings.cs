@@ -321,7 +321,7 @@ namespace OpenRA
 		public string Platform = "Default";
 
 		public bool ViewportEdgeScroll = true;
-		public int ViewportEdgeScrollMargin = 5;
+		public int ViewportEdgeScrollMargin = 10;
 
 		public bool LockMouseWindow = false;
 		public MouseControlStyle MouseControlStyle = MouseControlStyle.Modern;
