@@ -710,7 +710,7 @@ namespace OpenRA.Mods.Common.Traits
 			var lastPoint = new Dictionary<Actor, WPos>();
 
 			// Units still carrying out an earlier order keep doing so next turn: draw that path dimmed, unless a planned
-			// order replaces it. Harvesting trips are left out, as they aren't player orders (a harvester sent somewhere is drawn).
+			// order replaces it. Automatic harvesting trips are left out; a harvester sent to a field or a cell is drawn.
 			var replaced = planned.Where(o => !o.Queued && IsUnitActivityOrder(o)).Select(o => o.Subject).ToHashSet();
 			foreach (var a in world.Actors)
 			{
@@ -721,7 +721,7 @@ namespace OpenRA.Mods.Common.Traits
 				var prev = a.CenterPosition;
 				for (var act = a.CurrentActivity; act != null; act = act.NextActivity)
 				{
-					if (act.IsCanceling || act is FindAndDeliverResources)
+					if (act.IsCanceling || (act is FindAndDeliverResources harvest && !harvest.HasOrderLocation))
 						continue;
 
 					foreach (var n in act.TargetLineNodes(a))
