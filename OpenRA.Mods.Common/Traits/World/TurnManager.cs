@@ -614,7 +614,22 @@ namespace OpenRA.Mods.Common.Traits
 		{
 			// Turn 0 is real time: Setup, or the first tick before turn 1 planning starts
 			if (!Enabled || TurnNumber == 0 || info.UngatedOrders.Contains(order.OrderString))
+			{
+				// A Setup order runs now: note what it starts, so turn 1 planning draws a path still under way
+				if (Enabled && TurnNumber == 0 && order.Subject.IsInWorld && IsUnitActivityOrder(order))
+				{
+					var subject = order.Subject;
+					var lastBefore = LastActivity(subject);
+					world.AddFrameEndTask(_ =>
+					{
+						var lastAfter = LastActivity(subject);
+						if (lastAfter != null && lastAfter != lastBefore)
+							orderedActivities[lastAfter] = subject;
+					});
+				}
+
 				return true;
+			}
 
 			this.orderManager = orderManager;
 			var owner = order.Subject.Owner;
