@@ -13,6 +13,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using OpenRA.Graphics;
+using OpenRA.Mods.Common.Activities;
 using OpenRA.Mods.Common.Commands;
 using OpenRA.Network;
 using OpenRA.Primitives;
@@ -709,18 +710,18 @@ namespace OpenRA.Mods.Common.Traits
 			var lastPoint = new Dictionary<Actor, WPos>();
 
 			// Units still carrying out an earlier order keep doing so next turn: draw that path dimmed, unless a planned
-			// order replaces it. Harvesting trips are left out, as they aren't player orders.
+			// order replaces it. Harvesting trips are left out, as they aren't player orders (a harvester sent somewhere is drawn).
 			var replaced = planned.Where(o => !o.Queued && IsUnitActivityOrder(o)).Select(o => o.Subject).ToHashSet();
 			foreach (var a in world.Actors)
 			{
 				if (a.Owner != world.LocalPlayer || !a.IsInWorld || a.IsDead || a.CurrentActivity == null ||
-					replaced.Contains(a) || a.Info.HasTraitInfo<HarvesterInfo>())
+					replaced.Contains(a))
 					continue;
 
 				var prev = a.CenterPosition;
 				for (var act = a.CurrentActivity; act != null; act = act.NextActivity)
 				{
-					if (act.IsCanceling)
+					if (act.IsCanceling || act is FindAndDeliverResources)
 						continue;
 
 					foreach (var n in act.TargetLineNodes(a))
