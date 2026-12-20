@@ -12,7 +12,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using OpenRA.Activities;
 using OpenRA.Graphics;
+using OpenRA.Mods.Common.Activities;
 using OpenRA.Mods.Common.Commands;
 using OpenRA.Network;
 using OpenRA.Primitives;
@@ -535,8 +537,25 @@ namespace OpenRA.Mods.Common.Traits
 			Game.Renderer?.RequestAttention();
 		}
 
+		// Render-only: the activities that player orders started, so the planning overlay draws only those, not what units do
+		// on their own (auto-attack chases, walking home, harvesting). Never read by the simulation.
+		readonly Dictionary<Activity, Actor> orderedActivities = [];
+
+		static Activity LastActivity(Actor a)
+		{
+			var act = a.CurrentActivity;
+			while (act?.NextActivity != null)
+				act = act.NextActivity;
+
+			return act;
+		}
+
 		void StartExecution()
 		{
+			foreach (var (act, actor) in orderedActivities.ToList())
+				if (act.State == ActivityState.Done || actor.IsDead)
+					orderedActivities.Remove(act);
+
 			Phase = TurnPhase.Execution;
 			ticksLeftInPhase = turnLengthTicks;
 			world.SetSimulationPause(false);
@@ -550,7 +569,11 @@ namespace OpenRA.Mods.Common.Traits
 
 				if (world.OrderValidators.All(v => v == this || v.OrderValidation(orderManager, world, clientId, order)))
 				{
+					var lastBefore = LastActivity(order.Subject);
 					order.Subject.ResolveOrder(order);
+					var lastAfter = LastActivity(order.Subject);
+					if (lastAfter != null && lastAfter != lastBefore)
+						orderedActivities[lastAfter] = order.Subject;
 					released++;
 				}
 			}
@@ -591,7 +614,22 @@ namespace OpenRA.Mods.Common.Traits
 		{
 			// Turn 0 is real time: Setup, or the first tick before turn 1 planning starts
 			if (!Enabled || TurnNumber == 0 || info.UngatedOrders.Contains(order.OrderString))
+			{
+				// A Setup order runs now: note what it starts, so turn 1 planning draws a path still under way
+				if (Enabled && TurnNumber == 0 && order.Subject.IsInWorld && IsUnitActivityOrder(order))
+				{
+					var subject = order.Subject;
+					var lastBefore = LastActivity(subject);
+					world.AddFrameEndTask(_ =>
+					{
+						var lastAfter = LastActivity(subject);
+						if (lastAfter != null && lastAfter != lastBefore)
+							orderedActivities[lastAfter] = subject;
+					});
+				}
+
 				return true;
+			}
 
 			this.orderManager = orderManager;
 			var owner = order.Subject.Owner;
@@ -699,14 +737,48 @@ namespace OpenRA.Mods.Common.Traits
 					disconnected.Add(bot);
 		}
 
-		/// <summary>Planned-orders overlay: lines for the local player's held orders only. Render-only.</summary>
+		/// <summary>Planned-orders overlay: the local player's held orders, and the paths its units are still on. Render-only.</summary>
 		IEnumerable<IRenderable> IRenderAnnotations.RenderAnnotations(Actor self, WorldRenderer wr)
 		{
 			if (!Enabled || Phase != TurnPhase.Planning || world.LocalPlayer == null || !Ui.WidgetsVisible)
 				yield break;
 
+			var planned = EffectivePlannedOrders(world.LocalPlayer).ToList();
 			var lastPoint = new Dictionary<Actor, WPos>();
-			foreach (var order in EffectivePlannedOrders(world.LocalPlayer))
+
+			// Units still carrying out an earlier order keep doing so next turn: draw that path dimmed, unless a planned
+			// order replaces it. What units do on their own (auto-attack, walking home, harvesting) isn't drawn.
+			var replaced = planned.Where(o => !o.Queued && (IsUnitActivityOrder(o) || o.OrderString == "Scatter"))
+				.Select(o => o.Subject).ToHashSet();
+			foreach (var a in world.Actors)
+			{
+				if (a.Owner != world.LocalPlayer || !a.IsInWorld || a.IsDead || a.CurrentActivity == null ||
+					replaced.Contains(a))
+					continue;
+
+				var prev = a.CenterPosition;
+				for (var act = a.CurrentActivity; act != null; act = act.NextActivity)
+				{
+					if (act.IsCanceling || !orderedActivities.ContainsKey(act) ||
+						(act is FindAndDeliverResources harvest && !harvest.IsGoingToOrderedField))
+						continue;
+
+					foreach (var n in act.TargetLineNodes(a))
+					{
+						if (n.Target.Type == TargetType.Invalid || n.Tile != null)
+							continue;
+
+						var pos = n.Target.CenterPosition;
+						yield return new TargetLineRenderable([prev, pos], Color.FromArgb(128, n.Color), 1, 2);
+						prev = pos;
+					}
+				}
+
+				// A queued (Shift) planned order runs after this path, so its line starts where the path ends
+				lastPoint[a] = prev;
+			}
+
+			foreach (var order in planned)
 			{
 				var subject = order.Subject;
 

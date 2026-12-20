@@ -30,6 +30,9 @@ namespace OpenRA.Mods.Common.Activities
 		CPos? lastHarvestedCell;
 		bool hasDeliveredLoad;
 		bool hasHarvestedCell;
+
+		/// <summary>On the way to the field the player picked, before its first harvest there; after that it works on its own.</summary>
+		internal bool IsGoingToOrderedField => orderLocation != null && !hasHarvestedCell;
 		bool hasWaited;
 
 		public bool LastSearchFailed { get; private set; }
